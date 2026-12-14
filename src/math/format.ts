@@ -1,28 +1,8 @@
-/**
- * @file Numeric and time label formatting for axis ticks and the crosshair
- * tooltip.
- *
- * `formatNumber` chooses a compact representation by magnitude: integers
- * print without a decimal, very large/small magnitudes switch to
- * exponential, and the middle band keeps a fixed two decimals (or three
- * significant digits below 1).
- *
- * `formatTimeTick` is the default label for a `xAxis.type: 'time'` axis
- * (v1.6.0): the display grain matches the tick's own calendar unit (from
- * {@link generateTimeTicks}) instead of guessing per-value, which is what
- * keeps time labels non-overlapping and coherent across a redraw.
- */
+/** @file Default number and time labels for axes and the tooltip. */
 
 import type { TimeTickUnit } from './ticks.ts';
 
-/**
- * Format a number for display on an axis or in the tooltip.
- * Integers print without decimal; very large/small magnitudes switch to
- * exponential notation; values between 1e-4 and 1 use toPrecision(3);
- * everything else uses toFixed(2).
- * @param n - Number to format
- * @returns Formatted string suitable for axis labels and tooltips
- */
+/** Integers as-is, extreme magnitudes exponential, `toPrecision(3)` below 1, else two decimals. */
 export function formatNumber(n: number): string {
   if (Number.isInteger(n)) return n.toFixed(0);
   const abs = Math.abs(n);
@@ -31,8 +11,7 @@ export function formatNumber(n: number): string {
   return n.toPrecision(3);
 }
 
-/** `Intl.DateTimeFormat` options per calendar granularity, coarsest-appropriate first. */
-function unitToIntlOptions(unit: TimeTickUnit): Intl.DateTimeFormatOptions {
+function intl(unit: TimeTickUnit): Intl.DateTimeFormatOptions {
   switch (unit) {
     case 'ms':
     case 'second':
@@ -51,20 +30,7 @@ function unitToIntlOptions(unit: TimeTickUnit): Intl.DateTimeFormatOptions {
   }
 }
 
-/**
- * Format an epoch-ms timestamp for display on a time axis or in the
- * tooltip, at the grain implied by `unit` (typically the `unit` returned
- * alongside the tick values by {@link generateTimeTicks}).
- *
- * `timeZone` only affects this built-in formatter — it is forwarded as-is
- * to `Intl.DateTimeFormat`. Callers supplying `xAxis.tickFormat` bypass this
- * function entirely and are responsible for their own time zone handling.
- *
- * @param ms - Epoch milliseconds
- * @param unit - Calendar granularity to format at
- * @param timeZone - Optional IANA time zone (default: host time zone)
- * @returns Formatted string suitable for a time-axis label or tooltip row
- */
+/** Formats epoch-ms at the grain of the tick's calendar unit, keeping labels coherent across redraws. */
 export function formatTimeTick(ms: number, unit: TimeTickUnit, timeZone?: string): string {
-  return new Intl.DateTimeFormat(undefined, { timeZone, ...unitToIntlOptions(unit) }).format(ms);
+  return new Intl.DateTimeFormat(undefined, { timeZone, ...intl(unit) }).format(ms);
 }

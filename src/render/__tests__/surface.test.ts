@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { Surface } from '../surface';
+import { Surface } from '../surface.ts';
 
 /**
  * Surface tests require a real canvas element (happy-dom provides this).
@@ -46,22 +46,22 @@ describe('Surface', () => {
     expect(result).toBe(false);
   });
 
-  it('offscreenCtx cria contexto', () => {
+  it('frameContext cria contexto', () => {
     const s = new Surface(canvas);
-    const ctx = s.offscreenCtx();
+    const ctx = s.frameContext();
     expect(ctx).toBeTruthy();
   });
 
   it('blit não lança erro', () => {
     const s = new Surface(canvas);
     // Força criação do offscreen
-    s.offscreenCtx();
+    s.frameContext();
     expect(() => s.blit()).not.toThrow();
   });
 
   it('dispose limpa referências', () => {
     const s = new Surface(canvas);
-    s.offscreenCtx();
+    s.frameContext();
     s.dispose();
     // Chamar blit após dispose não deve lançar
     expect(() => s.blit()).not.toThrow();

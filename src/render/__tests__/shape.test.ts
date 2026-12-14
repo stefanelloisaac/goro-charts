@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { roundedRect } from '../shape';
-import { createMockCtx } from './ctx-mock';
+import { roundedRect } from '../shape.ts';
+import { createMockCtx } from '../../test/ctx-mock.ts';
 
 describe('roundedRect', () => {
   it('traça o caminho arredondado', () => {

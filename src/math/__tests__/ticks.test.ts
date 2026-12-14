@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateTicks, generateTimeTicks } from '../ticks';
+import { generateTicks, generateTimeTicks } from '../ticks.ts';
 
 describe('generateTicks', () => {
   it('range normal produz ticks esperados', () => {

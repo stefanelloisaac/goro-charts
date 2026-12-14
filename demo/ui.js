@@ -52,7 +52,7 @@ export function colHTML(pi) {
             <input type="range" class="c-speed" min="2" max="240" step="2" value="${P[pi].speed}">
           </div>
           <div class="field c-atomic-box" style="display:${P[pi].mode === 'stream' ? 'block' : 'none'}">
-            <div class="tog c-atomic ${P[pi].atomic ? 'on' : ''}"><span>Atomic frame (appendFrame)</span><span class="switch"></span></div>
+            <div class="tog c-atomic ${P[pi].atomic ? 'on' : ''}"><span>Atomic frame (frame)</span><span class="switch"></span></div>
           </div>
           <div class="btnrow"><button class="btn sm c-regen">&#8635; Regenerate</button><button class="btn sm c-stress">Load 100k</button></div>
 

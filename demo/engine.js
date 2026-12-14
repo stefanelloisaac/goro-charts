@@ -17,14 +17,13 @@ const CLS = { line: LineChart, area: AreaChart, scatter: ScatterChart };
 export function seriesConfigs(pi) {
   const type = P[pi].type;
   return P[pi].series.map((s) => {
-    const c = { name: s.name, color: s.color, lineWidth: s.lineWidth };
+    const c = { name: s.name, color: s.color, width: s.lineWidth };
     if (s.dash) c.dash = [8, 4];
     if (type === 'area') {
-      c.fillColor = s.color;
-      c.fillOpacity = s.fill;
+      c.opacity = s.fill;
       if (s.stack) c.stack = 'grp';
     }
-    if (s.axis === 'right') c.yAxis = 'right';
+    if (s.axis === 'right') c.axis = 'right';
     if (s.hidden) c.hidden = true;
     return c;
   });
@@ -33,25 +32,14 @@ export function seriesConfigs(pi) {
 const gridCol = (pi) => `rgba(${env.theme === 'dark' ? '255,255,255' : '0,0,0'},${P[pi].gridAlpha})`;
 
 export function buildOpts(pi) {
-  const o = {
-    ...(env.theme === 'dark' ? DARK : LIGHT),
-    series: seriesConfigs(pi),
-    xTicks: P[pi].xTicks,
-    yTicks: P[pi].yTicks,
-    fontSize: P[pi].fontSize,
-    gridColor: gridCol(pi),
-    crosshairWidth: P[pi].crossW,
-    pointRadius: P[pi].pointR,
-    maxDots: P[pi].maxDots,
-    bgColor: env.theme === 'dark' ? '#0c0f14' : '#ffffff',
-  };
+  const o = visualPatch(pi);
   if (P[pi].fixedY) {
-    o.yMin = P[pi].yMin;
-    o.yMax = P[pi].yMax;
+    o.y.min = P[pi].yMin;
+    o.y.max = P[pi].yMax;
   }
   if (P[pi].mode === 'stream') {
-    o.maxPoints = P[pi].win;
-    o.autoDraw = true;
+    o.window = P[pi].win;
+    o.auto = true;
   }
   return o;
 }
@@ -60,13 +48,17 @@ export function buildOpts(pi) {
 export function visualPatch(pi) {
   return {
     series: seriesConfigs(pi),
-    xTicks: P[pi].xTicks,
-    yTicks: P[pi].yTicks,
-    fontSize: P[pi].fontSize,
-    gridColor: gridCol(pi),
-    crosshairWidth: P[pi].crossW,
-    pointRadius: P[pi].pointR,
-    maxDots: P[pi].maxDots,
+    defaults: { radius: P[pi].pointR },
+    x: { ticks: P[pi].xTicks },
+    y: { ticks: P[pi].yTicks },
+    theme: {
+      ...(env.theme === 'dark' ? DARK : LIGHT),
+      background: env.theme === 'dark' ? '#0c0f14' : '#ffffff',
+      grid: gridCol(pi),
+      font: { size: P[pi].fontSize },
+    },
+    crosshair: { width: P[pi].crossW, radius: P[pi].pointR },
+    limit: P[pi].maxDots,
   };
 }
 
@@ -97,7 +89,7 @@ export function rebuild(pi) {
 }
 
 export function applyVisual(pi) {
-  chart[pi].setOptions(visualPatch(pi));
+  chart[pi].update(visualPatch(pi));
   renderConfig(pi);
 }
 
@@ -153,7 +145,7 @@ function tick(pi, ts) {
           const y = walkMode ? (st.walk[si] += noise(amp * 0.12)) : detAt(pi, si, x);
           frame.set(si, y);
         });
-        chart[pi].appendFrame(x, frame);
+        chart[pi].frame(x, frame);
       }
     } else {
       P[pi].series.forEach((s, si) => {
@@ -167,7 +159,7 @@ function tick(pi, ts) {
             ys[k] = st.walk[si];
           } else ys[k] = detAt(pi, si, base + k);
         }
-        chart[pi].appendBatch(si, xs, ys);
+        chart[pi].push(si, xs, ys);
       });
     }
     st.t = base + emit;
@@ -191,8 +183,8 @@ export function updateReadouts() {
     if (!ch) continue;
     const pn = $(`.panel[data-p="${pi}"]`);
     if (!pn) continue;
-    pn.querySelector('.st-win').textContent = ch.windowPointCount.toLocaleString();
-    pn.querySelector('.st-drawn').textContent = ch.drawnPointCount.toLocaleString();
+    pn.querySelector('.st-win').textContent = ch.visible.toLocaleString();
+    pn.querySelector('.st-drawn').textContent = ch.drawn.toLocaleString();
     pn.querySelector('.readout').innerHTML = P[pi].series
       .map((s, i) =>
         s.hidden
@@ -216,28 +208,33 @@ export function renderConfig(pi) {
   L.push(`<span class="k">const</span> chart = <span class="k">new</span> ${cls}(canvas, {`);
   L.push(`  series: [`);
   P[pi].series.forEach((s) => {
-    let f = `    { name: <span class="s">'${esc(s.name)}'</span>, color: <span class="s">'${s.color}'</span>, lineWidth: <span class="n">${s.lineWidth}</span>`;
+    let f = `    { name: <span class="s">'${esc(s.name)}'</span>, color: <span class="s">'${s.color}'</span>, width: <span class="n">${s.lineWidth}</span>`;
     if (s.dash) f += `, dash: [<span class="n">8</span>,<span class="n">4</span>]`;
-    if (type === 'area') f += `, fillOpacity: <span class="n">${s.fill}</span>`;
+    if (type === 'area') f += `, opacity: <span class="n">${s.fill}</span>`;
     if (type === 'area' && s.stack) f += `, stack: <span class="s">'grp'</span>`;
-    if (s.axis === 'right') f += `, yAxis: <span class="s">'right'</span>`;
+    if (s.axis === 'right') f += `, axis: <span class="s">'right'</span>`;
     if (s.hidden) f += `, hidden: <span class="k">true</span>`;
     L.push(f + ' },');
   });
   L.push('  ],');
   if (P[pi].mode === 'stream') {
-    L.push(`  maxPoints: <span class="n">${P[pi].win}</span>,`, '  autoDraw: <span class="k">true</span>,');
+    L.push(`  window: <span class="n">${P[pi].win}</span>,`, '  auto: <span class="k">true</span>,');
   }
-  if (P[pi].fixedY) L.push(`  yMin: <span class="n">${P[pi].yMin}</span>, yMax: <span class="n">${P[pi].yMax}</span>,`);
-  if (type === 'scatter') L.push(`  maxDots: <span class="n">${P[pi].maxDots}</span>,`);
-  L.push(`  xTicks: <span class="n">${P[pi].xTicks}</span>, yTicks: <span class="n">${P[pi].yTicks}</span>,`, '});');
+  L.push(`  x: { ticks: <span class="n">${P[pi].xTicks}</span> },`);
+  L.push(
+    P[pi].fixedY
+      ? `  y: { ticks: <span class="n">${P[pi].yTicks}</span>, min: <span class="n">${P[pi].yMin}</span>, max: <span class="n">${P[pi].yMax}</span> },`
+      : `  y: { ticks: <span class="n">${P[pi].yTicks}</span> },`,
+  );
+  if (type === 'scatter') L.push(`  limit: <span class="n">${P[pi].maxDots}</span>,`);
+  L.push('});');
   if (P[pi].mode === 'stream') {
     L.push(
       '',
-      `<span class="c">// ${P[pi].atomic ? 'appendFrame(x, Map) — atomic, all series' : 'appendBatch(idx, xs, ys) — per series'}</span>`,
+      `<span class="c">// ${P[pi].atomic ? 'frame(x, values) — atomic, all series' : 'push(ref, xs, ys) — per series'}</span>`,
       P[pi].atomic
-        ? `<span class="k">for</span> (<span class="k">let</span> k = <span class="n">0</span>; k &lt; emit; k++) chart.appendFrame(x, <span class="k">new</span> <span class="n">Map</span>([<span class="n">0</span>, y0], [<span class="n">1</span>, y1]));`
-        : `chart.appendBatch(<span class="n">0</span>, xs, ys); <span class="c">// ... per series</span>`,
+        ? `<span class="k">for</span> (<span class="k">let</span> k = <span class="n">0</span>; k &lt; emit; k++) chart.frame(x, [y0, y1]);`
+        : `chart.push(<span class="n">0</span>, xs, ys); <span class="c">// ... per series</span>`,
     );
   }
   const pre = $(`.ctlcard[data-p="${pi}"] .cfg pre`);

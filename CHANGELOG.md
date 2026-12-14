@@ -5,6 +5,57 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] — 2026-12-14
+
+Clean break of the public options and method surface. No aliases — every old
+name is gone. Render and data behaviour are unchanged.
+
+### Changed
+
+- **Options are grouped and short-named.** `ChartOpts` → `Options`:
+  - `xTicks`, `xAxis.{type,tickFormat,timeZone}` → `x.{ticks,type,format,zone}`
+  - `yTicks`, `yAxis.tickFormat`, `yMin`, `yMax` → `y.{ticks,format,min,max}`
+  - `bgColor`, `textColor`, `axisColor`, `gridColor`, `crosshairColor`,
+    `fontSize`, `fontFamily` → `theme.{background,text,axis,grid,crosshair,font.size,font.family}`
+  - `crosshairWidth`, `pointRadius` (marker) → `crosshair.{width,radius}`
+  - `tooltip.xFormat`, `tooltip.valueFormat({ value, series })` → `tooltip.x`, `tooltip.y(value, series)`
+  - `maxPoints` → `window`, `autoDraw` → `auto`, `gapMode` → `gaps`, `maxDots` → `limit` (`ScatterOptions`)
+  - `lineColor`, `lineWidth`, `fillColor`, `fillOpacity` → `defaults.{color,width,fill,opacity}`
+- **Series fields renamed.** `SeriesConfig` → `Series`: `lineWidth` → `width`,
+  `fillColor` → `fill`, `fillOpacity` → `opacity`, `yAxis` → `axis`,
+  `yMin`/`yMax` → `min`/`max`, `valueFormat` → `format`, `gapMode` → `gaps`.
+  `color` is now optional.
+- **Methods renamed.** `setData` → `set(ref, x, y, { borrow })`; `append` /
+  `appendBatch` → `push` (scalar or array overload); `appendFrame` → `frame`
+  (now also accepts an array by index); `setOptions` → `update` (groups merge
+  one level deep); `addSeries` / `removeSeries` / `showSeries` / `hideSeries`
+  → `add` / `remove` / `show` / `hide`; `setViewport` / `getViewport` /
+  `resetViewport` → `zoom({ from, to, fit })` / `view` getter / `reset()`;
+  `windowPointCount` / `drawnPointCount` → `visible` / `drawn`.
+- **Events renamed.** `frameappended` → `frame` (`seriesUpdated` → `updated`),
+  `viewportchange` → `zoom` (payload `{ from, to }`).
+- **Types renamed.** `ChartOptionsPatch` → `Patch`, `SeriesRef` → `Ref`,
+  `SeriesHit` → `Hit`, `Viewport` → `View`, `ChartFrameValues` → `Frame`,
+  `ChartEventMap` / `ChartEventType` / `ChartEventListener` → `Events` /
+  `EventName` / `Listener`. `DataOwnership` and the `XAxisConfig` /
+  `YAxisConfig` / `TooltipConfig` types are replaced by `XAxis`, `YAxis`, `Tooltip`.
+- `DARK` / `LIGHT` are now `Theme` objects: use `{ theme: DARK }`.
+- Area fill defaults to the series colour instead of a fixed blue.
+- `update({ auto })` and `update({ window })` now take effect at runtime
+  (`setMaxPoints` removed).
+
+### Added
+
+- `defaults` (shared `Style` for all series) and `palette` (colours by index).
+  Precedence: series → `defaults` → `palette` → built-in.
+- Per-series `radius` for `ScatterChart` dots, independent from `crosshair.radius`.
+- New exported types: `Style`, `Theme`, `Font`, `Crosshair`, `Format`, `Padding`,
+  `ScatterOptions`, `FrameEvent`.
+
+### Removed
+
+- `pointColor` (unused) and `lineColor` (use `defaults.color` or `palette`).
+
 ## [1.9.0] — 2026-07-13
 
 ### Added

@@ -43,7 +43,7 @@ export function genStatic(pi) {
 
 export function feedStatic(pi) {
   const data = genStatic(pi);
-  chart[pi].batch(() => data.forEach((d, i) => chart[pi].setData(i, d.x, d.y)));
+  chart[pi].batch(() => data.forEach((d, i) => chart[pi].set(i, d.x, d.y)));
 }
 
 export function resetStream(pi) {

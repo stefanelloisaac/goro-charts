@@ -1,33 +1,31 @@
-/**
- * @file Public entry point. Re-exports the chart API surface.
- *
- * Consumers import only from here. Internal modules (data/, render/, math/,
- * charts/) are implementation detail and may change without affecting this
- * contract.
- */
+/** @file Public entry point; everything else is internal. */
 
-export { LineChart } from './charts/line-chart.ts';
-export { AreaChart } from './charts/area-chart.ts';
-export { ScatterChart } from './charts/scatter-chart.ts';
-export { DARK, LIGHT } from './presets.ts';
+export { LineChart } from './charts/line.ts';
+export { AreaChart } from './charts/area.ts';
+export { ScatterChart } from './charts/scatter.ts';
+export { DARK, LIGHT } from './config/presets.ts';
 export type {
-  ChartOpts,
-  ChartOptionsPatch,
-  SeriesConfig,
-  SeriesRef,
-  DataOwnership,
-  ChartFrameValues,
-  ChartEventMap,
-  ChartEventType,
-  ChartEventListener,
-  FrameAppendedEvent,
-  ChartDestroyedEvent,
+  Options,
+  ScatterOptions,
+  Patch,
+  Series,
+  Style,
+  Ref,
+  XAxis,
+  YAxis,
+  Theme,
+  Font,
+  Crosshair,
+  Tooltip,
+  Format,
+  Padding,
+  View,
+  Frame,
+  FrameEvent,
+  Events,
+  EventName,
+  Listener,
   ScaleType,
   GapMode,
-  XAxisConfig,
-  YAxisConfig,
-  TooltipConfig,
-  Viewport,
-  ViewportChangeEvent,
 } from './types.ts';
-export type { SeriesHit } from './render/crosshair.ts';
+export type { Hit } from './render/overlay/crosshair.ts';

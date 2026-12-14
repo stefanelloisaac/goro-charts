@@ -3,7 +3,7 @@
  *
  * Runs the scenarios defined in docs/phases/v1.9.0-performance-pendencias.md
  * (D1, D1-slide, D2, B1) against `dist/goro-charts.js` and reports p50/p95
- * per scenario for the `appendFrame + draw` cycle.
+ * per scenario for the `frame + draw` cycle.
  */
 
 import { createCanvas } from 'canvas';
@@ -115,21 +115,21 @@ async function main() {
         { id: 'b', name: 'B', color: '#0f0' },
         { id: 'c', name: 'C', color: '#00f' },
       ],
-      maxPoints: 10_000,
-      autoDraw: false,
+      window: 10_000,
+      auto: false,
     });
     for (let i = 0; i < 9_500; i++) {
-      chart.appendFrame(i, { a: Math.sin(i * 0.01), b: Math.cos(i * 0.01), c: Math.sin(i * 0.005) });
+      chart.frame(i, { a: Math.sin(i * 0.01), b: Math.cos(i * 0.01), c: Math.sin(i * 0.005) });
     }
     chart.draw();
     for (let i = 0; i < warmup; i++) {
-      chart.appendFrame(9_500 + i, { a: 0.1, b: 0.2, c: 0.3 });
+      chart.frame(9_500 + i, { a: 0.1, b: 0.2, c: 0.3 });
       chart.draw();
     }
     const samples = [];
     for (let i = 0; i < runs; i++) {
       measure(samples, () => {
-        chart.appendFrame(9_500 + warmup + i, { a: 0.1, b: 0.2, c: 0.3 });
+        chart.frame(9_500 + warmup + i, { a: 0.1, b: 0.2, c: 0.3 });
         chart.draw();
       });
     }
@@ -146,21 +146,21 @@ async function main() {
         { id: 'b', name: 'B', color: '#0f0' },
         { id: 'c', name: 'C', color: '#00f' },
       ],
-      maxPoints: 10_000,
-      autoDraw: false,
+      window: 10_000,
+      auto: false,
     });
     for (let i = 0; i < 15_000; i++) {
-      chart.appendFrame(i, { a: Math.sin(i * 0.01), b: Math.cos(i * 0.01), c: Math.sin(i * 0.005) });
+      chart.frame(i, { a: Math.sin(i * 0.01), b: Math.cos(i * 0.01), c: Math.sin(i * 0.005) });
     }
     chart.draw();
     for (let i = 0; i < warmup; i++) {
-      chart.appendFrame(15_000 + i, { a: 0.1, b: 0.2, c: 0.3 });
+      chart.frame(15_000 + i, { a: 0.1, b: 0.2, c: 0.3 });
       chart.draw();
     }
     const samples = [];
     for (let i = 0; i < runs; i++) {
       measure(samples, () => {
-        chart.appendFrame(15_000 + warmup + i, { a: 0.1, b: 0.2, c: 0.3 });
+        chart.frame(15_000 + warmup + i, { a: 0.1, b: 0.2, c: 0.3 });
         chart.draw();
       });
     }
@@ -177,21 +177,21 @@ async function main() {
         { id: 'b', name: 'B', color: '#0f0' },
         { id: 'c', name: 'C', color: '#00f' },
       ],
-      maxPoints: 100_000,
-      autoDraw: false,
+      window: 100_000,
+      auto: false,
     });
     for (let i = 0; i < 95_000; i++) {
-      chart.appendFrame(i, { a: Math.sin(i * 0.01), b: Math.cos(i * 0.01), c: Math.sin(i * 0.005) });
+      chart.frame(i, { a: Math.sin(i * 0.01), b: Math.cos(i * 0.01), c: Math.sin(i * 0.005) });
     }
     chart.draw();
     for (let i = 0; i < warmup; i++) {
-      chart.appendFrame(95_000 + i, { a: 0.1, b: 0.2, c: 0.3 });
+      chart.frame(95_000 + i, { a: 0.1, b: 0.2, c: 0.3 });
       chart.draw();
     }
     const samples = [];
     for (let i = 0; i < runs; i++) {
       measure(samples, () => {
-        chart.appendFrame(95_000 + warmup + i, { a: 0.1, b: 0.2, c: 0.3 });
+        chart.frame(95_000 + warmup + i, { a: 0.1, b: 0.2, c: 0.3 });
         chart.draw();
       });
     }
@@ -210,7 +210,7 @@ async function main() {
           { id: 'a', name: 'A', color: '#f00' },
           { id: 'b', name: 'B', color: '#0f0' },
         ],
-        autoDraw: false,
+        auto: false,
       });
       const xs = new Float64Array(2000);
       const ya = new Float64Array(2000);
@@ -220,15 +220,15 @@ async function main() {
         ya[i] = Math.sin(i * 0.01 + k) * 50 + 50;
         yb[i] = Math.cos(i * 0.01 + k) * 50 + 50;
       }
-      chart.setData('a', xs, ya);
-      chart.setData('b', xs, yb);
+      chart.set('a', xs, ya);
+      chart.set('b', xs, yb);
       chart.draw();
       charts.push(chart);
     }
     for (let i = 0; i < 10; i++) for (const c of charts) c.draw();
     const samples = [];
     for (let i = 0; i < 50; i++) {
-      for (const c of charts) c.setOptions({ textColor: i % 2 ? '#fff' : '#eee' });
+      for (const c of charts) c.update({ theme: { text: i % 2 ? '#fff' : '#eee' } });
       const t = performance.now();
       for (const c of charts) c.draw();
       samples.push(performance.now() - t);
@@ -242,21 +242,21 @@ async function main() {
     const cv = patchCanvas(createCanvas(800, 400));
     const chart = new LineChart(cv, {
       series: [{ id: 'a', name: 'A', color: '#f00' }],
-      maxPoints: 10_000,
-      autoDraw: false,
+      window: 10_000,
+      auto: false,
     });
-    for (let i = 0; i < 500; i++) chart.append('a', i, Math.sin(i * 0.01));
-    chart.setViewport({ xMin: 100, xMax: 400, yAuto: false });
-    chart.setOptions({ yMin: -1, yMax: 1 });
+    for (let i = 0; i < 500; i++) chart.push('a', i, Math.sin(i * 0.01));
+    chart.zoom({ from: 100, to: 400, fit: false });
+    chart.update({ y: { min: -1, max: 1 } });
     chart.draw();
     for (let i = 0; i < warmup; i++) {
-      chart.append('a', 500 + i, Math.sin((500 + i) * 0.01));
+      chart.push('a', 500 + i, Math.sin((500 + i) * 0.01));
       chart.draw();
     }
     const samples = [];
     for (let i = 0; i < runs; i++) {
       const t = performance.now();
-      chart.append('a', 500 + warmup + i, Math.sin((500 + warmup + i) * 0.01));
+      chart.push('a', 500 + warmup + i, Math.sin((500 + warmup + i) * 0.01));
       chart.draw();
       samples.push(performance.now() - t);
     }

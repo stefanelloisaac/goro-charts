@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MonotonicExtent } from '../monotonic-extent';
+import { MonotonicExtent } from '../monotonic-extent.ts';
 
 describe('MonotonicExtent', () => {
   it('retorna min/max corretos para sequência crescente', () => {

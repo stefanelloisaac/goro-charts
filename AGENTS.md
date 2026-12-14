@@ -38,13 +38,18 @@ Antes de finalizar mudança de código, prefira `npm run ci`.
 ```txt
 src/
   index.ts          única entrada pública
-  types.ts          tipos públicos e internos
-  defaults.ts       defaults de opções
-  presets.ts        presets DARK/LIGHT
-  charts/           LineChart, AreaChart, ScatterChart e ChartBase
-  data/             SeriesStore, RingBuffer, MonotonicExtent
-  render/           renderers Canvas 2D puros + Surface
+  types.ts          tipos públicos + contrato de render (PlotRect, Domain, SeriesView)
+  charts/           classes públicas: line, area, scatter (só escolhem o renderer)
+  core/             motor: chart.ts (ChartBase, orquestrador), input, emitter, a11y
+  config/           Options -> Config/Trace: defaults, presets, merge, validate,
+                    resolve, system
+  domain/           o que aparece na tela: grid (Grid), stack, viewport
+  data/             SeriesStore, RingBuffer, MonotonicExtent, Slot (view reusável)
+  render/           Canvas 2D puro: surface, shape +
+                    frame/ (axes, legend), series/ (line, area, stacked, scatter),
+                    overlay/ (crosshair)
   math/             escala, ticks, cache de ticks, formatação, janela visível
+  test/             setup do Vitest, ctx-mock e fixtures compartilhados
 demo/               demo estático
 docs/
   vision.md         visão canônica de produto
@@ -54,17 +59,25 @@ scripts/            build/readme/bench helpers
 
 ## Arquitetura atual
 
-- **Camadas:** `charts/` orquestra; `data/` guarda dados; `render/` desenha;
-  `math/` calcula escala, ticks e janelas.
+- **Camadas:** `config/` resolve opções; `charts/` orquestra; `data/` guarda
+  dados; `render/` desenha; `math/` calcula escala, ticks e janelas.
 - **Superfície pública:** consumidores importam apenas de `src/index.ts`. Se uma
   API nova deve ser pública, exporte por ali.
+- **Opções:** fluxo único `merge -> validate -> resolve/trace -> system`. Nunca
+  mute o objeto do usuário. Internamente só existem `Config` (chart, mesmo
+  formato dos grupos públicos, tudo preenchido) e `Trace` (série resolvida).
+  Precedência de estilo: série -> `defaults` -> `palette` (cor) -> built-in.
+- **`update(patch)`:** efeito decidido pela tabela `EFFECTS` por grupo
+  (layout / frame / series / overlay); não espalhe casos especiais.
 - **Data modes:**
-  - snapshot: `setData`, com `ownership: 'copy' | 'borrowed'`;
-  - ring/streaming: ativado por `maxPoints > 0`, usado por `append`,
-    `appendBatch`, `appendFrame`.
-- **`maxPoints: 0` significa snapshot**, não “ilimitado”.
+  - snapshot: `set(ref, xs, ys, { borrow? })`;
+  - streaming: ativado por `window > 0`, usado por `push` e `frame`.
+- **`window: 0` significa snapshot**, não “ilimitado”.
 - **Renderers são puros:** funções em `render/` não possuem estado, não agendam
-  frame e não acessam stores diretamente; elas recebem views/opts/plot/context.
+  frame e não acessam stores; recebem só o que usam (`Trace`, grupos de
+  `Config`, view, plot, context).
+- **Comentários:** header de arquivo curto, JSDoc só na API pública, comentário
+  interno só para invariante não óbvia. Sem tags de versão/histórico.
 
 ## Pipeline de draw
 
@@ -80,7 +93,7 @@ Camadas:
 
 - **Frame layer:** background, grid, axes, labels e legend.
 - **Series layer:** caminhos clipados das séries. É condicional: só existe em
-  ring/streaming (`maxPoints > 0`).
+  streaming (`window > 0`).
 - **Canvas visível:** composição das camadas + overlay.
 
 Dirty flags atuais:
@@ -110,16 +123,15 @@ Não reintroduza os flags legados de layout/paint.
 
 ## Séries, domínio e viewport
 
-- `SeriesRef` aceita índice numérico ou `SeriesConfig.id`.
-- Stacking usa `SeriesConfig.stack`.
-- Dual-Y usa `SeriesConfig.yAxis: 'right'`.
-- `setViewport({ xMin, xMax, yAuto? })` tem prioridade sobre domínio automático,
+- `Ref` aceita índice numérico ou `Series.id`.
+- Stacking usa `Series.stack`; dual-Y usa `Series.axis: 'right'`.
+- `zoom({ from, to, fit? })` tem prioridade sobre domínio automático,
   streaming e grid pinned.
-- Não mova o short-circuit de viewport para dentro de branches menores em
-  `updateGridDomain`; viewport precisa vencer sempre.
-- `yAuto` default é `true` quando viewport está ativo.
-- Streaming não limpa viewport; ele reclampa para não deixar a janela fora dos
-  dados.
+- Não mova o short-circuit de zoom para dentro de branches menores em
+  `Grid.update` (`domain/grid.ts`); a view precisa vencer sempre.
+- `fit` default é `true` quando há zoom ativo.
+- Streaming não limpa o zoom; ele reclampa (`viewport.follow`) para não deixar a
+  janela fora dos dados.
 
 ## Interação
 
@@ -127,7 +139,7 @@ Não reintroduza os flags legados de layout/paint.
 - Repaint de interação é coalescido por rAF.
 - Testes podem ler estado imediatamente após o evento, mas pixels só mudam após
   `draw()` ou rAF.
-- `sync` compartilha crosshair, não domínio/viewport.
+- `sync` compartilha crosshair, não domínio/zoom.
 
 ## Documentação
 
@@ -154,8 +166,8 @@ docs/phases/v2.1.0-expansao.md
 ## Testes
 
 - Testes ficam em `src/**/__tests__/*.test.ts`.
-- Vitest usa `happy-dom` e setup em `src/__setup.ts`.
-- Para renderers, prefira `src/render/__tests__/ctx-mock.ts` e assert de
+- Vitest usa `happy-dom` e setup em `src/test/setup.ts`.
+- Para renderers, prefira `src/test/ctx-mock.ts` e assert de
   comandos Canvas, não pixel output.
 - README examples são validados por `npm run typecheck`.
 - Ao alterar render/interação, cubra estados de viewport, dual-Y, stacked,
@@ -163,12 +175,12 @@ docs/phases/v2.1.0-expansao.md
 
 ## Gotchas atuais
 
-- `ownership: 'borrowed'` compartilha arrays; o caller não pode mutá-los depois
-  de `setData`.
-- `gapMode`: `'break'`, `'connect'`, `'zero'`; per-series vence chart-wide.
-- `xAxis.type: 'time'` usa epoch-ms linear; a diferença está em ticks/labels.
+- `set(..., { borrow: true })` compartilha arrays; o caller não pode mutá-los
+  depois.
+- `gaps`: `'break'`, `'connect'`, `'zero'`; per-series vence chart-wide.
+- `x.type: 'time'` usa epoch-ms linear; a diferença está em ticks/labels.
 - `formatTimeTick` usa `hourCycle: 'h23'` para estabilidade entre locales.
-- `xAxis.type: 'band'` é preparatório para expansão XY/bar chart; não force uso
+- `x.type: 'band'` é preparatório para expansão XY/bar chart; não force uso
   em renderers que ainda não suportam band.
 - Series são clipadas ao plot; grid/axes ficam fora do clip.
 - Legend está na frame layer; mudanças de série que afetam legenda podem exigir

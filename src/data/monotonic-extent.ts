@@ -12,7 +12,6 @@
  * once its seq < windowStart.
  */
 
-/** Incremental sliding-window extent tracker. */
 export class MonotonicExtent {
   private cap: number;
   private vMin: Float64Array;
@@ -32,21 +31,13 @@ export class MonotonicExtent {
     this.sMax = new Float64Array(cap);
   }
 
-  /** Reset to empty (keeps allocated buffers). */
   clear(): void {
     this.hMin = this.nMin = this.hMax = this.nMax = 0;
   }
 
-  /**
-   * Record a new sample and slide the window forward.
-   * @param value the sample value
-   * @param seq globally increasing sample id
-   * @param windowStart oldest seq still inside the window
-   */
+  /** `windowStart` is the oldest `seq` still inside the window. */
   push(value: number, seq: number, windowStart: number): void {
     const cap = this.cap;
-
-    // Canonical order (evict → pop → append) keeps each deque length ≤ cap.
     const vMin = this.vMin;
     const sMin = this.sMin;
     while (this.nMin > 0 && sMin[this.hMin] < windowStart) {
@@ -76,11 +67,9 @@ export class MonotonicExtent {
     this.nMax++;
   }
 
-  /** Current window minimum. */
   get min(): number {
     return this.vMin[this.hMin];
   }
-  /** Current window maximum. */
   get max(): number {
     return this.vMax[this.hMax];
   }

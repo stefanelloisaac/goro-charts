@@ -1,27 +1,18 @@
 /**
- * @file Tick and label cache: one generateTicks per change, not per frame.
- *
- * The key insight driving this cache is that the *set of tick values*
- * (e.g. [0, 5, 10, 15, 20]) changes far less often than the domain extents
- * that produce them — particularly in the streaming-ring sliding path where
- * `xMin`/`xMax` drift every tick but the grid marks stay identical.
- *
- * {@link refresh} compares the NEWLY-computed tick VALUE SET against the
- * previous one (combined with a format signature). Label strings are cached by
- * tick value, so a sliding window that swaps one tick reformats only that new
- * value while reusing labels for ticks that remain visible.
- *
- * The cache is self-invalidating: any change to formatting options clears the
- * per-value label maps. No manual invalidation is needed at call sites, except
- * `invalidate()` which clears the keys and labels so the next {@link refresh}
- * always recomputes (used on structural/resize paths as a safety net).
+ * @file Tick values and labels, recomputed only when the tick set or the
+ * axis formatting changes. Labels are cached per tick value, so a sliding
+ * window reformats only the ticks that just appeared.
  */
 
 import { generateTicks, generateTimeTicks, type TimeTickUnit } from './ticks.ts';
 import { formatNumber, formatTimeTick } from './format.ts';
-import type { Domain, ResolvedOpts } from '../types.ts';
+import type { Domain } from '../types.ts';
+import type { Config } from '../config/resolve.ts';
 
-/** Snapshot of cache keys at a point in time — used to detect drift. */
+type X = Config['x'];
+type Y = Config['y'];
+
+/** Cache keys at a point in time, compared to detect drift. */
 export interface TickCacheSnapshot {
   xKey: string;
   yLeftKey: string;
@@ -29,81 +20,50 @@ export interface TickCacheSnapshot {
   formatSig: string;
 }
 
-/** Pre-resolved X tick values + unit (mirrors module-internal helper). */
-function resolveXTicks(d: Domain, opts: ResolvedOpts): { values: number[]; unit?: TimeTickUnit } {
-  if (opts.xAxis.type === 'time') return generateTimeTicks(d.xMin, d.xMax, opts.xTicks);
-  return { values: generateTicks(d.xMin, d.xMax, opts.xTicks) };
+/** X tick values (and the time unit, for time axes) for a domain. */
+export function xTicks(d: Domain, x: X): { values: number[]; unit?: TimeTickUnit } {
+  if (x.type === 'time') return generateTimeTicks(d.xMin, d.xMax, x.ticks);
+  return { values: generateTicks(d.xMin, d.xMax, x.ticks) };
 }
 
-/** Pre-resolved X label (mirrors module-internal helper). */
-function formatXTick(x: number, unit: TimeTickUnit | undefined, opts: ResolvedOpts): string {
-  if (opts.xAxis.tickFormat) return opts.xAxis.tickFormat(x);
-  if (opts.xAxis.type === 'time' && unit) return formatTimeTick(x, unit, opts.xAxis.timeZone);
-  return formatNumber(x);
+/** Label for one X tick: `x.format`, then the time-aware default, then a plain number. */
+export function xLabel(value: number, unit: TimeTickUnit | undefined, x: X): string {
+  if (x.format) return x.format(value);
+  if (x.type === 'time' && unit) return formatTimeTick(value, unit, x.zone);
+  return formatNumber(value);
 }
 
-/** Pre-resolved Y label (mirrors module-internal helper). */
-function formatYTick(y: number, opts: ResolvedOpts): string {
-  return opts.yAxis.tickFormat ? opts.yAxis.tickFormat(y) : formatNumber(y);
+/** Label for one Y tick: `y.format` or a plain number. */
+export function yLabel(value: number, y: Y): string {
+  return y.format ? y.format(value) : formatNumber(value);
 }
 
-/** Identity of formatting options — used as part of cache keys. */
-function formatSignature(opts: ResolvedOpts): string {
-  const x = opts.xAxis;
-  const y = opts.yAxis;
-  return [
-    x.type ?? 'linear',
-    x.timeZone ?? '',
-    x.tickFormat?.toString() ?? '',
-    y.tickFormat?.toString() ?? '',
-    String(opts.xTicks),
-    String(opts.yTicks),
-  ].join('|');
+function signature(x: X, y: Y): string {
+  return [x.type, x.zone ?? '', x.format?.toString() ?? '', y.format?.toString() ?? '', x.ticks, y.ticks].join('|');
 }
 
-/** Build a cache key from a tick VALUE ARRAY (sorted ascending) + format sig + axis label. */
-function tickKey(values: number[], formatSig: string, axis: 'x' | 'yl' | 'yr'): string {
-  return values.join(',') + '|' + formatSig + '|' + axis;
+function tickKey(values: number[], sig: string, axis: 'x' | 'yl' | 'yr'): string {
+  return values.join(',') + '|' + sig + '|' + axis;
 }
 
-/**
- * Cache that holds the last-computed tick values, units, and formatted labels.
- *
- * Usage:
- * ```ts
- * const cache = new TickCache();
- *
- * // On every draw, once, before rendering grid/axes:
- * const { xChanged, yLeftChanged, yRightChanged } = cache.refresh(leftDom, rightDom, opts);
- *
- * // Then pass `cache` to renderGrid / renderAxes instead of calling
- * // generateTicks / formatTimeTick directly.
- * ```
- */
 export class TickCache {
-  // ---- Cached tick values ---------------------------------------------------
   private _xTicks: number[] = [];
   private _xUnit: TimeTickUnit | undefined;
   private _yLeftTicks: number[] = [];
   private _yRightTicks: number[] = [];
 
-  // ---- Cached label strings -------------------------------------------------
   private _xLabels: string[] = [];
   private _yLeftLabels: string[] = [];
   private _yRightLabels: string[] = [];
 
-  /** Per-axis label maps keyed by tick value + relevant unit. Cleared on format changes. */
   private xLabelByTick = new Map<string, string>();
   private yLeftLabelByTick = new Map<string, string>();
   private yRightLabelByTick = new Map<string, string>();
 
-  // ---- Previous keys (empty → first call always misses) ---------------------
   private _lastXKey = '';
   private _lastYLeftKey = '';
   private _lastYRightKey = '';
   private _lastFormatSig = '';
-
-  // ── Public readers (used by renderGrid / renderAxes) ───────────────────────
 
   get xTicks(): readonly number[] {
     return this._xTicks;
@@ -114,14 +74,12 @@ export class TickCache {
   get xLabels(): readonly string[] {
     return this._xLabels;
   }
-
   get yLeftTicks(): readonly number[] {
     return this._yLeftTicks;
   }
   get yLeftLabels(): readonly string[] {
     return this._yLeftLabels;
   }
-
   get yRightTicks(): readonly number[] {
     return this._yRightTicks;
   }
@@ -129,72 +87,57 @@ export class TickCache {
     return this._yRightLabels;
   }
 
-  // ── Refresh ────────────────────────────────────────────────────────────────
-
   /**
-   * Recompute ticks and labels for the current domains. Returns which axes
-   * actually changed tick sets since the last call.
-   *
-   * @param left  - The left-axis domain (always available).
-   * @param right - The right-axis domain, or `null` when dual-Y is inactive.
-   * @param opts  - Resolved chart options (tick count, format, type, etc.).
+   * Recompute ticks and labels for the current domains. `right` is `null`
+   * without a right axis. Returns which axes changed tick sets.
    */
   refresh(
     left: Domain,
     right: Domain | null,
-    opts: ResolvedOpts,
+    x: X,
+    y: Y,
   ): { xChanged: boolean; yLeftChanged: boolean; yRightChanged: boolean } {
-    const fmtSig = formatSignature(opts);
-
-    if (fmtSig !== this._lastFormatSig) {
+    const sig = signature(x, y);
+    const sigChanged = sig !== this._lastFormatSig;
+    if (sigChanged) {
       this.xLabelByTick.clear();
       this.yLeftLabelByTick.clear();
       this.yRightLabelByTick.clear();
     }
 
-    // --- X ticks ---
-    const { values: xTicks, unit: xUnit } = resolveXTicks(left, opts);
-    const xKey = tickKey(xTicks, fmtSig, 'x');
-    const xChanged = xKey !== this._lastXKey || fmtSig !== this._lastFormatSig;
+    const { values: xValues, unit: xUnit } = xTicks(left, x);
+    const xKey = tickKey(xValues, sig, 'x');
+    const xChanged = sigChanged || xKey !== this._lastXKey;
 
-    // --- Y left ticks ---
-    const yLeftTicks = generateTicks(left.yMin, left.yMax, opts.yTicks);
-    const yLeftKey = tickKey(yLeftTicks, fmtSig, 'yl');
-    const yLeftChanged = yLeftKey !== this._lastYLeftKey || fmtSig !== this._lastFormatSig;
+    const yLeftTicks = generateTicks(left.yMin, left.yMax, y.ticks);
+    const yLeftKey = tickKey(yLeftTicks, sig, 'yl');
+    const yLeftChanged = sigChanged || yLeftKey !== this._lastYLeftKey;
 
-    // --- Y right ticks (if applicable) ---
-    let yRightChanged = false;
     let yRightTicks: number[] = [];
+    let yRightKey = '';
+    let yRightChanged = false;
     if (right) {
-      yRightTicks = generateTicks(right.yMin, right.yMax, opts.yTicks);
-      const yRightKey = tickKey(yRightTicks, fmtSig, 'yr');
-      yRightChanged = yRightKey !== this._lastYRightKey || fmtSig !== this._lastFormatSig;
+      yRightTicks = generateTicks(right.yMin, right.yMax, y.ticks);
+      yRightKey = tickKey(yRightTicks, sig, 'yr');
+      yRightChanged = sigChanged || yRightKey !== this._lastYRightKey;
     }
 
-    // --- Populate labels. Even when the tick set changes, unchanged tick
-    // values reuse their previous label; only newly-visible ticks format.
-    if (xChanged) this._xLabels = xTicks.map((v) => this.labelForXTick(v, xUnit, opts));
-    if (yLeftChanged) this._yLeftLabels = yLeftTicks.map((v) => this.labelForYTick(v, opts, this.yLeftLabelByTick));
-    if (right && yRightChanged) {
-      this._yRightLabels = yRightTicks.map((v) => this.labelForYTick(v, opts, this.yRightLabelByTick));
-    }
+    if (xChanged) this._xLabels = xValues.map((v) => this.labelX(v, xUnit, x));
+    if (yLeftChanged) this._yLeftLabels = yLeftTicks.map((v) => this.labelY(v, y, this.yLeftLabelByTick));
+    if (yRightChanged) this._yRightLabels = yRightTicks.map((v) => this.labelY(v, y, this.yRightLabelByTick));
 
-    // --- Store ---
-    this._xTicks = xTicks;
+    this._xTicks = xValues;
     this._xUnit = xUnit;
     this._yLeftTicks = yLeftTicks;
     this._yRightTicks = yRightTicks;
     this._lastXKey = xKey;
     this._lastYLeftKey = yLeftKey;
-    this._lastYRightKey = right ? tickKey(yRightTicks, fmtSig, 'yr') : '';
-    this._lastFormatSig = fmtSig;
+    this._lastYRightKey = yRightKey;
+    this._lastFormatSig = sig;
 
     return { xChanged, yLeftChanged, yRightChanged };
   }
 
-  // ── Snapshot / drift detection ─────────────────────────────────────────────
-
-  /** Capture the current keys — used before a mutation to detect changes. */
   snapshotKeys(): TickCacheSnapshot {
     return {
       xKey: this._lastXKey,
@@ -204,7 +147,6 @@ export class TickCache {
     };
   }
 
-  /** True when any key changed compared to `before`. */
   keysChanged(before: TickCacheSnapshot): boolean {
     return (
       this._lastXKey !== before.xKey ||
@@ -225,21 +167,23 @@ export class TickCache {
     this.yRightLabelByTick.clear();
   }
 
-  private labelForXTick(value: number, unit: TimeTickUnit | undefined, opts: ResolvedOpts): string {
+  private labelX(value: number, unit: TimeTickUnit | undefined, x: X): string {
     const key = `${value}|${unit ?? ''}`;
-    const cached = this.xLabelByTick.get(key);
-    if (cached !== undefined) return cached;
-    const label = formatXTick(value, unit, opts);
-    this.xLabelByTick.set(key, label);
+    let label = this.xLabelByTick.get(key);
+    if (label === undefined) {
+      label = xLabel(value, unit, x);
+      this.xLabelByTick.set(key, label);
+    }
     return label;
   }
 
-  private labelForYTick(value: number, opts: ResolvedOpts, labels: Map<string, string>): string {
+  private labelY(value: number, y: Y, labels: Map<string, string>): string {
     const key = String(value);
-    const cached = labels.get(key);
-    if (cached !== undefined) return cached;
-    const label = formatYTick(value, opts);
-    labels.set(key, label);
+    let label = labels.get(key);
+    if (label === undefined) {
+      label = yLabel(value, y);
+      labels.set(key, label);
+    }
     return label;
   }
 }

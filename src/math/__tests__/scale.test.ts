@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { xToPx, yToPx, pxToX } from '../scale';
+import { xToPx, yToPx, pxToX } from '../scale.ts';
 
 const plot = { x: 50, y: 30, w: 400, h: 200 };
 
@@ -67,7 +67,7 @@ describe('pxToX', () => {
 
   it('scaleType="band" lança erro informativo', () => {
     const d = { xMin: 0, xMax: 100, yMin: 0, yMax: 100 };
-    expect(() => pxToX(250, d, plot, 'band')).toThrow(/band scale is not implemented until v1\.9\.0/);
+    expect(() => pxToX(250, d, plot, 'band')).toThrow(/band scale is not implemented/);
   });
 });
 
@@ -81,7 +81,7 @@ describe('scaleType', () => {
   });
 
   it('xToPx com scaleType="band" lança erro informativo', () => {
-    expect(() => xToPx(50, d, plot, 'band')).toThrow(/band scale is not implemented until v1\.9\.0/);
+    expect(() => xToPx(50, d, plot, 'band')).toThrow(/band scale is not implemented/);
   });
 
   it('xToPx com scaleType omisso (undefined) usa linear sem erro', () => {

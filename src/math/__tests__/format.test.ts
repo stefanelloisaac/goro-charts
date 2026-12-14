@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatNumber, formatTimeTick } from '../format';
+import { formatNumber, formatTimeTick } from '../format.ts';
 
 describe('formatNumber', () => {
   it('inteiro: sem decimal', () => {

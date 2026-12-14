@@ -107,7 +107,7 @@
       }
     },
     {
-      "files": ["**/__tests__/*.test.ts", "src/__setup.ts"],
+      "files": ["**/__tests__/*.test.ts", "src/test/**"],
       "rules": {
         "typescript/no-explicit-any": "off"
       },

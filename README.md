@@ -22,7 +22,7 @@ Minimal high-performance chart engine. **Canvas 2D only. Zero runtime dependenci
 - **Multi-series** — one chart, many series, each with its own colour, width, fill, dash, and Y-axis
 - **Dual Y-axis** — left and right domains, independent scales per series
 - **Stacked area** — series sharing a `stack` id render cumulatively
-- **Fixed Y range** — lock the grid with `yMin`/`yMax` (ideal for 0–100 % dashboards)
+- **Fixed Y range** — lock the grid with `y: { min, max }` (ideal for 0–100 % dashboards)
 - **Time axis** — calendar-aware ticks for epoch-ms X values, custom tick/tooltip formatters
 - **Missing data** — `NaN` gaps with `break` / `connect` / `zero` rendering modes
 - Columnar `Float64Array` data per series (no object-per-point overhead)
@@ -31,8 +31,8 @@ Minimal high-performance chart engine. **Canvas 2D only. Zero runtime dependenci
 - `devicePixelRatio`-aware for sharp retina rendering
 - Layered offscreen rendering — streaming redraws only the series layer, crosshair repaint never touches data
 - Built-in legend and multi-series crosshair with an interpolated tooltip card
-- `appendFrame` — atomically stream one sample per series with automatic carry-forward
-- Typed events (`frameappended`, `viewportchange`, `destroy`) with add/remove listeners
+- `frame()` — atomically stream one sample per series with automatic carry-forward
+- Typed events (`frame`, `zoom`, `destroy`) with add/remove listeners
 - Wheel zoom, drag pan, and two-finger pinch out of the box (Pointer Events, touch-aware); auto-Y rescales to the visible window
 - `ResizeObserver` auto-sizing, `rAF`-coalesced auto-draw
 
@@ -52,17 +52,36 @@ const canvas = document.querySelector('canvas') as HTMLCanvasElement;
 const chart = new LineChart(canvas, {
   series: [
     { id: 'cpu', name: 'CPU', color: '#4ea8ff' },
-    { id: 'temp', name: 'Temp', color: '#ffb454', lineWidth: 1.2 },
+    { id: 'temp', name: 'Temp', color: '#ffb454', width: 1.2 },
   ],
-  maxPoints: 2000,
-  autoDraw: true,
+  window: 2000,
+  auto: true,
 });
 
-chart.append('cpu', 0, 52); // CPU  @ x=0
-chart.append('temp', 0, 38); // Temp @ x=0
+chart.push('cpu', 0, 52); // CPU  @ x=0
+chart.push('temp', 0, 38); // Temp @ x=0
 
-chart.appendBatch('cpu', [1, 2, 3], [55, 58, 57]);
-chart.appendBatch('temp', [1, 2, 3], [39, 40, 39]);
+chart.push('cpu', [1, 2, 3], [55, 58, 57]);
+chart.push('temp', [1, 2, 3], [39, 40, 39]);
+```
+
+The whole configuration surface at a glance:
+
+```ts
+const options: Options = {
+  series: [
+    { id: 'cpu', name: 'CPU', color: '#4ea8ff', width: 2 },
+    { id: 'mem', name: 'Mem', color: '#ffb454', dash: [4, 2], axis: 'right', min: 0, max: 100 },
+  ],
+  x: { type: 'time', ticks: 8, zone: 'UTC' },
+  y: { ticks: 6, min: 0, format: (v) => `${v}%` },
+  theme: DARK,
+  crosshair: { width: 1, radius: 4 },
+  tooltip: { y: (v, s) => `${s.name}: ${v.toFixed(1)}` },
+  window: 1000,
+  auto: true,
+  gaps: 'break',
+};
 ```
 
 ---
@@ -73,41 +92,54 @@ Every chart holds one or more series. Each series owns its visual identity:
 
 ```ts
 // signature
-import type { SeriesConfig } from 'goro-charts';
+import type { Series, Style } from 'goro-charts';
 
-interface SeriesConfig {
+interface Style {
+  /** Line stroke, scatter dot, crosshair dot, and legend swatch colour. */
+  color?: string;
+  /** Line stroke width (AreaChart: top stroke width). */
+  width?: number;
+  /** Line dash pattern, e.g. [8, 4]. */
+  dash?: number[];
+  /** Area fill colour (AreaChart). Defaults to the series colour. */
+  fill?: string;
+  /** Area fill opacity 0–1 (AreaChart). */
+  opacity?: number;
+  /** Scatter dot radius (ScatterChart). */
+  radius?: number;
+  /** How NaN samples render. */
+  gaps?: 'break' | 'connect' | 'zero';
+  /** Tooltip value formatter for this series. */
+  format?: (value: number) => string;
+}
+
+interface Series extends Style {
   /** Stable unique identifier — accepted anywhere a series index is. */
   id?: string;
   /** Display name for the legend and crosshair tooltip. */
   name: string;
-  /** Line stroke, crosshair dot, and legend swatch colour. */
-  color: string;
-  /** Line stroke width (AreaChart: top stroke width). Falls back to ChartOpts.lineWidth. */
-  lineWidth?: number;
-  /** Line dash pattern, e.g. [8, 4] for dashed lines. */
-  dash?: number[];
-  /** Area fill colour (meaningful only on AreaChart). */
-  fillColor?: string;
-  /** Area fill opacity 0–1 (meaningful only on AreaChart). */
-  fillOpacity?: number;
   /** Which Y axis this series maps to. Default 'left'. */
-  yAxis?: 'left' | 'right';
+  axis?: 'left' | 'right';
   /** Stack group id — series sharing one id render cumulatively (AreaChart). */
   stack?: string;
-  /** Fixed Y lower bound for this series only (overrides the grid domain). */
-  yMin?: number;
-  /** Fixed Y upper bound for this series only (overrides the grid domain). */
-  yMax?: number;
-  /** Exclude the series from render, domain, legend, and crosshair. Toggle with showSeries/hideSeries. */
+  /** Fixed Y lower bound for this series only. */
+  min?: number;
+  /** Fixed Y upper bound for this series only. */
+  max?: number;
+  /** Exclude the series from render, domain, legend, and crosshair. Toggle with show/hide. */
   hidden?: boolean;
-  /** Per-series override of the tooltip value formatter. Takes precedence over ChartOpts.tooltip.valueFormat. */
-  valueFormat?: (value: number) => string;
-  /** Per-series override of ChartOpts.gapMode. */
-  gapMode?: 'break' | 'connect' | 'zero';
 }
 ```
 
-When `series` is omitted from `ChartOpts` a single default series is created automatically.
+Style resolves per field in this order: **series → `defaults` → `palette` (colour only, `palette[i % length]`) → built-in**. When `series` is omitted a single default series is created automatically.
+
+```ts
+new LineChart(canvas, {
+  defaults: { width: 2, gaps: 'connect' },
+  palette: ['#4ea8ff', '#52d4a0', '#ffb454'],
+  series: [{ name: 'A' }, { name: 'B' }, { name: 'C', color: '#f07167', width: 1 }],
+});
+```
 
 ---
 
@@ -117,7 +149,7 @@ When `series` is omitted from `ChartOpts` a single default series is created aut
 
 ```ts
 // signature
-new LineChart(canvas, opts?: ChartOpts)
+new LineChart(canvas, options?: Options)
 ```
 
 Each series is drawn as a single batched polyline. When the dataset is dense (more than 2× the plot width in samples) the renderer auto-switches to per-pixel-column min/max decimation — the visual envelope of the signal — so 500k points render as ~width vertical segments with no aliasing. Multiple series are drawn in config order, each with its own colour.
@@ -126,19 +158,19 @@ Each series is drawn as a single batched polyline. When the dataset is dense (mo
 
 ```ts
 // signature
-new AreaChart(canvas, opts?: ChartOpts)
+new AreaChart(canvas, options?: Options)
 ```
 
-Each series is drawn as a filled region below the line plus a top stroke. The area fill and the stroke are separate paths; only the visible top line is stroked (the bottom and side closure edges are never painted). `fillColor` and `fillOpacity` are per-series. Set `fillOpacity: 0` on a series to render it as a plain line overlay inside an area chart.
+Each series is drawn as a filled region below the line plus a top stroke. The area fill and the stroke are separate paths; only the visible top line is stroked (the bottom and side closure edges are never painted). `fill` and `opacity` are per-series. Set `opacity: 0` on a series to render it as a plain line overlay inside an area chart.
 
 ```ts
 const chart = new AreaChart(canvas, {
   series: [
-    { name: 'Req/s', color: '#52d4a0', fillColor: '#52d4a0', fillOpacity: 0.08 },
-    { name: 'Baseline', color: '#c792ff', lineWidth: 1, fillOpacity: 0 },
+    { name: 'Req/s', color: '#52d4a0', opacity: 0.08 },
+    { name: 'Baseline', color: '#c792ff', width: 1, opacity: 0 },
   ],
-  maxPoints: 2000,
-  autoDraw: true,
+  window: 2000,
+  auto: true,
 });
 ```
 
@@ -148,20 +180,20 @@ const chart = new AreaChart(canvas, {
 
 ```ts
 // signature
-new ScatterChart(canvas, opts?: ChartOpts)
+new ScatterChart(canvas, options?: ScatterOptions) // Options & { limit?: number }
 ```
 
-Each series is drawn as filled circles of radius `pointRadius`, one per sampled point. When the visible window exceeds `maxDots` (default 2000) the renderer switches to **stride thinning** — it draws every `floor(n / maxDots)`-th visible point so the chart stays responsive at any data volume.
+Each series is drawn as filled circles of radius `radius`, one per sampled point. When the visible window exceeds `limit` (default 2000) the renderer switches to **stride thinning** — it draws every `floor(n / limit)`-th visible point so the chart stays responsive at any data volume.
 
 ```ts
 const chart = new ScatterChart(canvas, {
   series: [
-    { name: 'Packets', color: '#f07167' },
+    { name: 'Packets', color: '#f07167', radius: 3 },
     { name: 'Errors', color: '#ffb454' },
   ],
-  pointRadius: 3.5,
-  maxPoints: 5000,
-  autoDraw: true,
+  limit: 2000,
+  window: 5000,
+  auto: true,
 });
 ```
 
@@ -169,41 +201,39 @@ const chart = new ScatterChart(canvas, {
 
 ## Data API
 
-Every per-series method takes a **`SeriesRef`** (0-based index or the series' `id`) as the first argument — see [Referencing series](#referencing-series). `appendFrame()`, `setMaxPoints()`, `clear()`, and `draw()` operate on all series.
+Every per-series method takes a **`Ref`** (0-based index or the series' `id`) as the first argument — see [Referencing series](#referencing-series). `frame()`, `clear()`, and `draw()` operate on all series.
 
-| Method         | Signature                                                                   | Description                                                                                                                                                       |
-| -------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `setData`      | `(ref, x: Float64Array, y: Float64Array, ownership?: 'copy' \| 'borrowed')` | Snapshot: replace a series. O(n) extent. Ownership: `'copy'` (default, safe) copies arrays; `'borrowed'` keeps caller's reference (must be treated as immutable). |
-| `append`       | `(ref, x: number, y: number)`                                               | Ring: append one point. O(1) amortized.                                                                                                                           |
-| `appendBatch`  | `(ref, xs: ArrayLike<number>, ys: ArrayLike<number>)`                       | Ring: append a batch. O(k).                                                                                                                                       |
-| `appendFrame`  | `(x: number, values: Map<SeriesRef, number> \| Record<string, number>)`     | Ring: atomically append one sample per series. Absent series receive carry-forward.                                                                               |
-| `setMaxPoints` | `(maxPoints: number)`                                                       | Resize the streaming window for all series.                                                                                                                       |
-| `clear`        | `()`                                                                        | Empty all series and reset the grid domain.                                                                                                                       |
-| `draw`         | `()`                                                                        | Manual paint. No-op when clean and no crosshair.                                                                                                                  |
-| `suspendDraw`  | `()`                                                                        | Pause rAF-coalesced drawing. Nestable — pair with `resumeDraw()`.                                                                                                 |
-| `resumeDraw`   | `()`                                                                        | Resume after matching `suspendDraw()`. Draws immediately if dirty.                                                                                                |
-| `toImage`      | `()`                                                                        | Export the canvas as a PNG data URL.                                                                                                                              |
-| `destroy`      | `()`                                                                        | Detach observers, release buffers.                                                                                                                                |
+| Method        | Signature                                                     | Description                                                                                   |
+| ------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `set`         | `(ref, x: Float64Array, y: Float64Array, { borrow? })`        | Snapshot: replace a series. O(n) extent. Copies by default; `borrow: true` keeps your arrays. |
+| `push`        | `(ref, x: number, y: number)`                                 | Streaming: append one point. O(1) amortized.                                                  |
+| `push`        | `(ref, xs: ArrayLike<number>, ys: ArrayLike<number>)`         | Streaming: append a batch. O(k).                                                              |
+| `frame`       | `(x: number, values: number[] \| Map<Ref, number> \| Record)` | Streaming: atomically append one sample per series. Absent series receive carry-forward.      |
+| `clear`       | `()`                                                          | Empty all series and reset the grid domain.                                                   |
+| `draw`        | `()`                                                          | Manual paint. No-op when clean and no crosshair.                                              |
+| `suspendDraw` | `()`                                                          | Pause rAF-coalesced drawing. Nestable — pair with `resumeDraw()`.                             |
+| `resumeDraw`  | `()`                                                          | Resume after matching `suspendDraw()`. Draws immediately if dirty.                            |
+| `toImage`     | `()`                                                          | Export the canvas as a PNG data URL.                                                          |
+| `destroy`     | `()`                                                          | Detach observers, release buffers.                                                            |
 
-### Ownership (`copy` vs `borrowed`)
+### Copy vs borrow
 
-`setData` accepts an optional fourth argument to control data ownership:
+`set` copies your arrays by default:
 
-- **`'copy'`** (default) — the chart copies your arrays into fresh buffers. You may reuse or mutate the originals freely after the call. This is the safe default.
-- **`'borrowed'`** — the chart keeps your arrays by reference to avoid allocation. The caller **must** treat the arrays as immutable for as long as the chart holds them; mutating them externally leads to undefined behaviour.
+- **copy** (default) — the chart copies your arrays into fresh buffers. You may reuse or mutate the originals freely after the call.
+- **`{ borrow: true }`** — the chart keeps your arrays by reference to avoid allocation. You **must** treat them as immutable while the chart holds them.
 
 ```ts
 // Safe default — caller can mutate the originals later
-chart.setData('cpu', x, y);
+chart.set('cpu', x, y);
 
 // Zero-copy — caller must not mutate x or y after this call
-chart.setData('cpu', x, y, 'borrowed');
+chart.set('cpu', x, y, { borrow: true });
 ```
 
 ### Referencing series
 
-Every data and metric method accepts a **`SeriesRef`** — either the 0-based
-index or the series' `id`. Give a series a stable `id` and use it everywhere:
+Every data and metric method accepts a **`Ref`** — either the 0-based index or the series' `id`. Give a series a stable `id` and use it everywhere:
 
 ```ts
 const chart = new LineChart(canvas, {
@@ -211,66 +241,72 @@ const chart = new LineChart(canvas, {
     { id: 'cpu', name: 'CPU', color: '#4ea8ff' },
     { id: 'mem', name: 'Memory', color: '#52d4a0' },
   ],
-  maxPoints: 2000,
-  autoDraw: true,
+  window: 2000,
+  auto: true,
 });
 
-chart.append('cpu', 0, 52);
+chart.push('cpu', 0, 52);
 chart.pointCount('mem'); // → number of samples in the 'mem' window
 ```
 
-Duplicate ids are rejected at construction and by `addSeries`.
+Duplicate ids are rejected at construction and by `add`.
 
 ### Read-only properties
 
-| Property           | Type     | Description                                                      |
-| ------------------ | -------- | ---------------------------------------------------------------- |
-| `seriesCount`      | `number` | Number of configured series                                      |
-| `windowPointCount` | `number` | Total samples across all series (before decimation)              |
-| `drawnPointCount`  | `number` | Upper-bound estimate of points drawn after per-column decimation |
-| `pointCount(ref)`  | `number` | Samples in the window for a series                               |
-| `lastValue(ref)`   | `number` | Most recent y (NaN if empty)                                     |
-| `extentMin(ref)`   | `number` | Window y minimum (O(1))                                          |
-| `extentMax(ref)`   | `number` | Window y maximum (O(1))                                          |
+| Property          | Type           | Description                                                      |
+| ----------------- | -------------- | ---------------------------------------------------------------- |
+| `seriesCount`     | `number`       | Number of configured series                                      |
+| `visible`         | `number`       | Samples inside the visible window across all series              |
+| `drawn`           | `number`       | Upper-bound estimate of points drawn after per-column decimation |
+| `view`            | `View \| null` | Current zoom window (`null` when not zoomed)                     |
+| `pointCount(ref)` | `number`       | Samples in the window for a series                               |
+| `lastValue(ref)`  | `number`       | Most recent y (NaN if empty)                                     |
+| `extentMin(ref)`  | `number`       | Window y minimum (O(1))                                          |
+| `extentMax(ref)`  | `number`       | Window y maximum (O(1))                                          |
 
 ### Series & options at runtime
 
-| Method              | Description                                                     |
-| ------------------- | --------------------------------------------------------------- |
-| `setOptions(patch)` | Update options in place; visual keys repaint, structural reflow |
-| `addSeries(config)` | Append a series at runtime; returns its index                   |
-| `removeSeries(ref)` | Remove a series and reflow                                      |
-| `showSeries(ref)`   | Un-hide a series                                                |
-| `hideSeries(ref)`   | Exclude a series from render, domain, and crosshair             |
-| `batch(fn)`         | Group mutations into a single frame                             |
+| Method          | Description                                                               |
+| --------------- | ------------------------------------------------------------------------- |
+| `update(patch)` | Update options in place; groups merge (`{ y: { max: 100 } }` keeps `min`) |
+| `add(series)`   | Append a series at runtime; returns its index                             |
+| `remove(ref)`   | Remove a series and reflow                                                |
+| `show(ref)`     | Un-hide a series                                                          |
+| `hide(ref)`     | Exclude a series from render, domain, legend, and crosshair               |
+| `batch(fn)`     | Group mutations into a single frame                                       |
 
 ```ts
 // Recolour without recomputing the domain
-chart.setOptions({ crosshairColor: '#ffffff' });
+chart.update({ theme: { crosshair: '#ffffff' } });
+
+// Resize the streaming window
+chart.update({ window: 5000 });
 
 // Add, hide, and batch
-const idx = chart.addSeries({ id: 'io', name: 'IO', color: '#f07167' });
-chart.hideSeries('io');
+const idx = chart.add({ id: 'io', name: 'IO', color: '#f07167' });
+chart.hide('io');
 
 chart.batch(() => {
-  chart.append('cpu', 10, 40);
-  chart.append('mem', 10, 55);
+  chart.push('cpu', 10, 40);
+  chart.push('mem', 10, 55);
 }); // one repaint
 ```
+
+`update` keeps the series count — pass the same number of series, and use `add` / `remove` to change it.
 
 ---
 
 ## Snapshot mode
 
-Replace entire series at once. Can be mixed with ring mode on different series.
+Replace entire series at once.
 
 ```ts
 const x = new Float64Array([0, 1, 2, 3, 4]);
 const cpu = new Float64Array([50, 53, 55, 52, 51]);
 const temp = new Float64Array([36, 37, 38, 37, 36]);
 
-chart.setData('cpu', x, cpu);
-chart.setData('temp', x, temp);
+chart.set('cpu', x, cpu);
+chart.set('temp', x, temp);
 chart.draw();
 ```
 
@@ -278,25 +314,25 @@ chart.draw();
 
 ## Streaming mode
 
-Requires `maxPoints` at construction. Each series gets its own ring buffer. `setMaxPoints()` resizes all windows atomically. `autoDraw` coalesces rapid appends into a single `requestAnimationFrame` paint.
+Requires `window` (max points kept per series). Each series gets its own ring buffer. `update({ window })` resizes all windows atomically. `auto` coalesces rapid pushes into a single `requestAnimationFrame` paint.
 
 ```ts
 const chart = new LineChart(canvas, {
   series: [{ id: 'cpu', name: 'CPU', color: '#4ea8ff' }],
-  maxPoints: 2000,
-  autoDraw: true,
+  window: 2000,
+  auto: true,
 });
 
 let t = 0;
 setInterval(() => {
-  chart.append('cpu', t, Math.random() * 100);
+  chart.push('cpu', t, Math.random() * 100);
   t++;
 }, 1000);
 ```
 
 ### Atomic multi-series frames
 
-When streaming multiple series, use `appendFrame` to keep every series aligned at a shared `x`. Series absent from the map receive a carry‑forward of their last value so the window stays synchronised frame‑by‑frame:
+When streaming multiple series, use `frame` to keep every series aligned at a shared `x`. Values can be an array (by index), a `Map`, or a record keyed by id. Series absent from the frame receive a carry-forward of their last value so the window stays synchronised:
 
 ```ts
 const chart = new LineChart(canvas, {
@@ -305,19 +341,21 @@ const chart = new LineChart(canvas, {
     { id: 'mem', name: 'Memory', color: '#52d4a0' },
     { id: 'net', name: 'Network', color: '#f07167' },
   ],
-  maxPoints: 2000,
-  autoDraw: true,
+  window: 2000,
+  auto: true,
 });
 
 let t = 0;
 setInterval(() => {
-  chart.appendFrame(t, {
+  chart.frame(t, {
     cpu: Math.random() * 100,
     mem: Math.random() * 100,
-    // 'net' absent → carrega forward o último y
+    // 'net' absent → carries forward its last y
   });
   t++;
 }, 1000);
+
+chart.frame(t, [42, 70, 3]); // array form: one value per series, by index
 ```
 
 ## Events
@@ -325,8 +363,8 @@ setInterval(() => {
 Register typed listeners for chart lifecycle and streaming events. Listeners are automatically cleaned up on `destroy()`.
 
 ```ts
-chart.on('frameappended', (ev) => {
-  console.log(`${ev.seriesUpdated} series updated, render=${ev.render}`);
+chart.on('frame', (ev) => {
+  console.log(`${ev.updated} series updated, render=${ev.render}`);
 });
 
 chart.on('destroy', () => {
@@ -334,73 +372,84 @@ chart.on('destroy', () => {
 });
 
 // To remove a listener later, keep a reference and pass it to off().
-const myHandler: ChartEventListener<'viewportchange'> = (ev) => {
-  console.log(`viewport ${ev.xMin} → ${ev.xMax}`);
+const onZoom: Listener<'zoom'> = (view) => {
+  console.log(`zoom ${view.from} → ${view.to}`);
 };
-chart.on('viewportchange', myHandler);
-chart.off('viewportchange', myHandler);
+chart.on('zoom', onZoom);
+chart.off('zoom', onZoom);
 ```
 
-| Event            | Payload                                      | When                                                                        |
-| ---------------- | -------------------------------------------- | --------------------------------------------------------------------------- |
-| `frameappended`  | `{ seriesUpdated: number; render: boolean }` | After every `appendFrame` call                                              |
-| `viewportchange` | `{ xMin: number; xMax: number }`             | After `setViewport` / `resetViewport` / wheel / drag / pinch / auto-reclamp |
-| `destroy`        | `{}`                                         | Once, just before listeners clear                                           |
+| Event     | Payload                                | When                                                         |
+| --------- | -------------------------------------- | ------------------------------------------------------------ |
+| `frame`   | `{ updated: number; render: boolean }` | After every `frame()` call                                   |
+| `zoom`    | `{ from: number; to: number }`         | After `zoom` / `reset` / wheel / drag / pinch / auto-reclamp |
+| `destroy` | `{}`                                   | Once, just before listeners clear                            |
 
 ---
 
 ## Options
 
-### `ChartOpts` (constructor)
+### `Options` (constructor and `update`)
 
-| Option           | Default                                    | Description                                                                                                  |
-| ---------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `series`         | `[{ name: 'Series 0', color: '#4ea8ff' }]` | Array of per-series visual configs                                                                           |
-| `padding`        | `[16, 16, 32, 56]`                         | `[top, right, bottom, left]` in CSS pixels                                                                   |
-| `gridColor`      | `rgba(255,255,255,0.08)`                   | Dashed internal grid line colour                                                                             |
-| `axisColor`      | `rgba(255,255,255,0.25)`                   | Grid frame stroke colour                                                                                     |
-| `textColor`      | `rgba(255,255,255,0.5)`                    | Tick labels, legend text, tooltip labels                                                                     |
-| `fontSize`       | `11`                                       | Base font size for all text                                                                                  |
-| `fontFamily`     | `system-ui, …`                             | Font stack for all text                                                                                      |
-| `bgColor`        | `'#111'`                                   | Canvas background fill                                                                                       |
-| `crosshairColor` | `rgba(255,255,255,0.3)`                    | Crosshair guide line colour                                                                                  |
-| `crosshairWidth` | `1`                                        | Crosshair guide line width                                                                                   |
-| `pointRadius`    | `4`                                        | Crosshair marker dot radius (also the dot radius in `ScatterChart`)                                          |
-| `xTicks`         | `8`                                        | Approximate X-axis tick count                                                                                |
-| `yTicks`         | `6`                                        | Approximate Y-axis tick count                                                                                |
-| `maxPoints`      | `0`                                        | Activate ring streaming mode (0 = off)                                                                       |
-| `autoDraw`       | `false`                                    | Coalesce data changes into one rAF draw                                                                      |
-| `yMin`           | `undefined` (auto)                         | Fixed Y-axis lower bound. `0` is a valid bound. See [Fixed Y range](#fixed-y-range)                          |
-| `yMax`           | `undefined` (auto)                         | Fixed Y-axis upper bound. `0` is a valid bound. See [Fixed Y range](#fixed-y-range)                          |
-| `maxDots`        | `2000`                                     | Max dots before scatter chart stride-thinning kicks in                                                       |
-| `lineColor`      | `#4ea8ff`                                  | Fallback line colour                                                                                         |
-| `lineWidth`      | `1.5`                                      | Fallback line width                                                                                          |
-| `fillColor`      | `#4ea8ff`                                  | Fallback area fill                                                                                           |
-| `fillOpacity`    | `0.15`                                     | Fallback area fill opacity                                                                                   |
-| `pointColor`     | `#4ea8ff`                                  | Fallback crosshair dot colour                                                                                |
-| `xAxis`          | `{ type: 'linear' }`                       | X-axis scale type, tick formatter, and time zone — see [Time axis and formatters](#time-axis-and-formatters) |
-| `yAxis`          | `{}`                                       | Y-axis tick formatter (shared by both left and right axes)                                                   |
-| `tooltip`        | `{}`                                       | Crosshair tooltip value/X formatter                                                                          |
-| `gapMode`        | `'break'`                                  | Chart-wide default for how a series renders `NaN` samples — see [Missing data (gaps)](#missing-data-gaps)    |
+| Option      | Default                   | Description                                                                          |
+| ----------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `series`    | `[{ name: 'Series 0' }]`  | Array of `Series`                                                                    |
+| `defaults`  | —                         | `Style` applied to every series that doesn't set the field itself                    |
+| `palette`   | —                         | Colours assigned by series index when a series has no `color`                        |
+| `x`         | `{ type: 'linear' }`      | `XAxis` — scale type, tick count, formatter, time zone                               |
+| `y`         | `{}`                      | `YAxis` — tick count, formatter, fixed `min` / `max`                                 |
+| `theme`     | `DARK`                    | `Theme` — colours and font                                                           |
+| `crosshair` | `{ width: 1, radius: 4 }` | `Crosshair` — guide line width and marker dot radius                                 |
+| `tooltip`   | `{}`                      | `Tooltip` — X and value formatters                                                   |
+| `window`    | `0`                       | Points kept per series in streaming mode (`0` = snapshot mode)                       |
+| `auto`      | `false`                   | Coalesce data changes into one rAF draw                                              |
+| `gaps`      | `'break'`                 | Chart-wide default for `NaN` samples — see [Missing data (gaps)](#missing-data-gaps) |
+| `padding`   | `[16, 16, 32, 56]`        | `[top, right, bottom, left]` in CSS pixels                                           |
+| `limit`     | `2000`                    | `ScatterChart` only — max dots before stride-thinning                                |
 
-### `SeriesConfig` (per series)
+### Groups
 
-| Field         | Required | Default                 | Description                                                                            |
-| ------------- | -------- | ----------------------- | -------------------------------------------------------------------------------------- |
-| `id`          | no       | —                       | Stable unique id; usable anywhere a series index is accepted                           |
-| `name`        | yes      | —                       | Legend and tooltip label                                                               |
-| `color`       | yes      | —                       | Line, dot, and legend swatch colour                                                    |
-| `lineWidth`   | no       | `ChartOpts.lineWidth`   | Stroke width                                                                           |
-| `dash`        | no       | —                       | Dash pattern, e.g. `[8, 4]` for dashed lines                                           |
-| `fillColor`   | no       | `ChartOpts.fillColor`   | Area fill colour                                                                       |
-| `fillOpacity` | no       | `ChartOpts.fillOpacity` | Area fill opacity                                                                      |
-| `yAxis`       | no       | `'left'`                | Which Y axis this series maps to (`'left'` \| `'right'`)                               |
-| `yMin`        | no       | —                       | Pin the lower bound of this series' Y axis                                             |
-| `yMax`        | no       | —                       | Pin the upper bound of this series' Y axis                                             |
-| `stack`       | no       | —                       | Stack group id; `AreaChart` series sharing it render cumulatively                      |
-| `hidden`      | no       | `false`                 | Start hidden (excluded from render, domain, legend, crosshair)                         |
-| `valueFormat` | no       | —                       | Per-series tooltip value formatter (overrides `ChartOpts.tooltip.valueFormat`)         |
-| `gapMode`     | no       | `ChartOpts.gapMode`     | Per-series override of how `NaN` samples render (`'break'` \| `'connect'` \| `'zero'`) |
+| Group       | Field        | Default                  | Description                                                         |
+| ----------- | ------------ | ------------------------ | ------------------------------------------------------------------- |
+| `x`         | `type`       | `'linear'`               | `'linear'` \| `'time'` — see [Time axis](#time-axis-and-formatters) |
+|             | `ticks`      | `8`                      | Approximate tick count                                              |
+|             | `format`     | —                        | Tick label formatter                                                |
+|             | `zone`       | local                    | IANA time zone for the built-in time labels                         |
+| `y`         | `ticks`      | `6`                      | Approximate tick count                                              |
+|             | `format`     | —                        | Tick label formatter (both left and right axes)                     |
+|             | `min`/`max`  | `undefined` (auto)       | Fixed bounds — see [Fixed Y range](#fixed-y-range)                  |
+| `theme`     | `background` | `'#111'`                 | Canvas background                                                   |
+|             | `text`       | `rgba(255,255,255,0.5)`  | Tick labels, legend, tooltip                                        |
+|             | `axis`       | `rgba(255,255,255,0.25)` | Grid frame                                                          |
+|             | `grid`       | `rgba(255,255,255,0.08)` | Dashed internal grid                                                |
+|             | `crosshair`  | `rgba(255,255,255,0.3)`  | Crosshair guide lines                                               |
+|             | `font`       | `{ size: 11 }`           | `{ size, family }` for all text                                     |
+| `crosshair` | `width`      | `1`                      | Guide line width                                                    |
+|             | `radius`     | `4`                      | Marker dot radius                                                   |
+| `tooltip`   | `x`          | —                        | `(x) => string` header formatter                                    |
+|             | `y`          | —                        | `(value, series) => string` value formatter                         |
+
+### `Series` fields
+
+| Field     | Default                       | Description                                                       |
+| --------- | ----------------------------- | ----------------------------------------------------------------- |
+| `id`      | —                             | Stable unique id; usable anywhere a series index is accepted      |
+| `name`    | required                      | Legend and tooltip label                                          |
+| `color`   | `defaults` → `palette` → blue | Line, dot, and legend swatch colour                               |
+| `width`   | `1.5`                         | Stroke width                                                      |
+| `dash`    | —                             | Dash pattern, e.g. `[8, 4]`                                       |
+| `fill`    | series colour                 | Area fill colour                                                  |
+| `opacity` | `0.15`                        | Area fill opacity                                                 |
+| `radius`  | `4`                           | Scatter dot radius                                                |
+| `gaps`    | chart `gaps`                  | How `NaN` samples render                                          |
+| `format`  | —                             | Tooltip value formatter (overrides `tooltip.y`)                   |
+| `axis`    | `'left'`                      | Which Y axis (`'left'` \| `'right'`)                              |
+| `min`     | —                             | Pin the lower bound of this series' Y scale                       |
+| `max`     | —                             | Pin the upper bound of this series' Y scale                       |
+| `stack`   | —                             | Stack group id; `AreaChart` series sharing it render cumulatively |
+| `hidden`  | `false`                       | Start hidden (excluded from render, domain, legend, crosshair)    |
+
+Every field except `id`, `name`, `axis`, `min`, `max`, `stack`, and `hidden` can also be set once in `defaults`.
 
 ---
 
@@ -414,18 +463,18 @@ The grid itself is a dashed internal lattice plus a closed rectangular frame dra
 
 ## Time axis and formatters
 
-By default the X axis treats values as plain numbers (`xAxis.type: 'linear'`, the default). Set `type: 'time'` to treat X values as epoch milliseconds — ticks then snap to calendar-sensible steps (second → minute → hour → day/week → month/quarter → year) instead of arbitrary linear divisions, and labels default to a granularity-matched date/time format.
+By default the X axis treats values as plain numbers (`x.type: 'linear'`, the default). Set `type: 'time'` to treat X values as epoch milliseconds — ticks then snap to calendar-sensible steps (second → minute → hour → day/week → month/quarter → year) instead of arbitrary linear divisions, and labels default to a granularity-matched date/time format.
 
 > `'band'` is also a valid `ScaleType` value (reserved for the future bar chart). It is recognised by the public type now so consumers can reference it without a breaking change later, but using it at runtime throws until the implementation lands.
 
 ```ts
 const chart = new LineChart(canvas, {
-  xAxis: {
+  x: {
     type: 'time',
     // Only affects the built-in default formatter — has no effect when
-    // tickFormat is supplied; the library does not implement general time
+    // format is supplied; the library does not implement general time
     // zone conversion.
-    timeZone: 'America/Sao_Paulo',
+    zone: 'America/Sao_Paulo',
   },
 });
 ```
@@ -434,28 +483,28 @@ Every axis and the tooltip accept a custom formatter. Formatters are presentatio
 
 ```ts
 const chart = new LineChart(canvas, {
-  xAxis: {
+  x: {
     type: 'time',
-    tickFormat: (ms) => new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(ms),
+    format: (ms) => new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(ms),
   },
-  yAxis: {
-    tickFormat: (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value),
+  y: {
+    format: (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value),
   },
   tooltip: {
-    xFormat: (ms) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'medium' }).format(ms),
-    valueFormat: ({ value, series }) => `${series.name}: ${value.toFixed(1)}`,
+    x: (ms) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'medium' }).format(ms),
+    y: (value, series) => `${series.name}: ${value.toFixed(1)}`,
   },
-  series: [{ name: 'Price', color: '#4ea8ff', valueFormat: (value) => `$${value.toFixed(2)}` }],
+  series: [{ name: 'Price', color: '#4ea8ff', format: (value) => `$${value.toFixed(2)}` }],
 });
 ```
 
-Formatter precedence for the tooltip value: `SeriesConfig.valueFormat` → `ChartOpts.tooltip.valueFormat` → the built-in default. Axis tick labels follow `xAxis.tickFormat` / `yAxis.tickFormat` → the built-in default (time-aware when `xAxis.type: 'time'`, plain number formatting otherwise).
+Formatter precedence for the tooltip value: series `format` → `defaults.format` → `tooltip.y` → the built-in default. Axis tick labels follow `x.format` / `y.format` → the built-in default (time-aware when `x.type: 'time'`, plain number formatting otherwise).
 
 ---
 
 ## Missing data (gaps)
 
-Use `NaN` in a series' Y array to represent a missing sample. `NaN` never participates in the grid domain, stacking, or the crosshair tooltip regardless of `gapMode` — only how the _gap itself_ renders is controlled by `gapMode`:
+Use `NaN` in a series' Y array to represent a missing sample. `NaN` never participates in the grid domain, stacking, or the crosshair tooltip regardless of `gaps` — only how the _gap itself_ renders is controlled by `gaps`:
 
 ```ts
 type GapMode = 'break' | 'connect' | 'zero';
@@ -465,14 +514,14 @@ type GapMode = 'break' | 'connect' | 'zero';
 - `'connect'`: skips the missing sample so its valid neighbours join directly.
 - `'zero'`: treats the missing sample as `0` for rendering only; the stored data is never mutated.
 
-`gapMode` can be set chart-wide (`ChartOpts.gapMode`) or per series (`SeriesConfig.gapMode`, which takes precedence):
+`gaps` can be set chart-wide (`Options.gaps`), in `defaults`, or per series (which takes precedence):
 
 ```ts
 const chart = new LineChart(canvas, {
-  gapMode: 'break',
+  gaps: 'break',
   series: [
     { name: 'Sensor A', color: '#4ea8ff' }, // uses the chart-wide 'break'
-    { name: 'Sensor B', color: '#52d4a0', gapMode: 'connect' },
+    { name: 'Sensor B', color: '#52d4a0', gaps: 'connect' },
   ],
 });
 
@@ -511,16 +560,16 @@ Rendered automatically when two or more visible (non-hidden) series are configur
 
 ## Dual Y-axis
 
-When a series declares `yAxis: 'right'` the chart maintains a separate Y domain for it, with tick labels rendered on the right side of the frame. Each series uses its own domain for scale mapping; the crosshair reads the correct axis per series.
+When a series declares `axis: 'right'` the chart maintains a separate Y domain for it, with tick labels rendered on the right side of the frame. Each series uses its own domain for scale mapping; the crosshair reads the correct axis per series.
 
 ```ts
 const chart = new LineChart(canvas, {
   series: [
-    { id: 'temp', name: 'Temp (°C)', color: '#ffb454', yAxis: 'left' },
-    { id: 'humidity', name: 'Humidity (%)', color: '#4ea8ff', yAxis: 'right' },
+    { id: 'temp', name: 'Temp (°C)', color: '#ffb454' },
+    { id: 'humidity', name: 'Humidity (%)', color: '#4ea8ff', axis: 'right' },
   ],
-  maxPoints: 2000,
-  autoDraw: true,
+  window: 2000,
+  auto: true,
 });
 ```
 
@@ -540,8 +589,8 @@ const chart = new AreaChart(canvas, {
     { id: 'user', name: 'User', color: '#52d4a0', stack: 'cpu' },
     { id: 'io', name: 'IO Wait', color: '#ffb454', stack: 'cpu' },
   ],
-  maxPoints: 2000,
-  autoDraw: true,
+  window: 2000,
+  auto: true,
 });
 ```
 
@@ -558,28 +607,28 @@ data size.
 
 ## Presets
 
-Pre-built `DARK` and `LIGHT` colour presets ready to spread over constructor options.
+`DARK` and `LIGHT` are ready-made `Theme` objects. Spread one to tweak a field.
 
 ```ts
 import { LineChart, DARK, LIGHT } from 'goro-charts';
 
 // Dark (default) — explicit
-new LineChart(canvas, { ...DARK, series: [/* ... */] });
+new LineChart(canvas, { theme: DARK, series: [/* ... */] });
 
-// Light theme
-new LineChart(canvas, { ...LIGHT, series: [/* ... */] });
+// Light theme with a custom background
+new LineChart(canvas, { theme: { ...LIGHT, background: '#fafafa' }, series: [/* ... */] });
 ```
 
 ---
 
 ## Bulk loading
 
-`batch(fn)` groups many append / setData calls into a single repaint — drawing is suspended for the callback and resumed afterwards (even if it throws).
+`batch(fn)` groups many `push` / `set` calls into a single repaint — drawing is suspended for the callback and resumed afterwards (even if it throws).
 
 ```ts
 chart.batch(() => {
   for (const b of batches) {
-    chart.appendBatch('cpu', b.x, b.y);
+    chart.push('cpu', b.x, b.y);
   }
 }); // one draw, then normal scheduling resumes
 ```
@@ -590,17 +639,16 @@ For manual control, `suspendDraw()` / `resumeDraw()` are also available (nestabl
 
 ## Fixed Y range
 
-Set `yMin` and `yMax` to pin the grid domain to a known range. The grid won't auto-expand — ideal for dashboards where the scale is fixed (e.g. always 0–100 %).
+Set `y.min` and `y.max` to pin the grid domain to a known range. The grid won't auto-expand — ideal for dashboards where the scale is fixed (e.g. always 0–100 %).
 
 ```ts
 new LineChart(canvas, {
-  yMin: 0,
-  yMax: 100,
+  y: { min: 0, max: 100 },
   series: [{ id: 'cpu', name: 'CPU', color: '#4ea8ff' }],
 });
 ```
 
-Both default to `undefined` (auto): the grid domain expands automatically from data. `0` is a valid bound, and each option works independently — set only `yMin: 0` to pin the floor while the top still auto-expands. Per-series `SeriesConfig.yMin` / `yMax` pin the bounds of a single series' scale instead.
+Both default to `undefined` (auto): the grid domain expands automatically from data. `0` is a valid bound, and each works independently — set only `min: 0` to pin the floor while the top still auto-expands. Per-series `min` / `max` pin the bounds of a single series' scale instead (they win over `y.min` / `y.max`).
 
 ---
 
@@ -608,7 +656,7 @@ Both default to `undefined` (auto): the grid domain expands automatically from d
 
 Interact with the chart directly (mouse, touchpad, touch) or drive the visible
 X window programmatically. Both paths funnel through the same viewport: whichever
-was set most recently wins, and every change emits `viewportchange`.
+was set most recently wins, and every change emits `zoom`.
 
 ### Built-in gestures
 
@@ -632,29 +680,29 @@ chart without blocking scroll on the rest of the page.
 
 ```ts
 // Zoom into a specific X range
-chart.setViewport({ xMin: 100, xMax: 200 });
+chart.zoom({ from: 100, to: 200 });
 
 // Same, but keep Y anchored to the full-data extent
-chart.setViewport({ xMin: 100, xMax: 200, yAuto: false });
+chart.zoom({ from: 100, to: 200, fit: false });
 
-// Read the current window (null when no viewport is set)
-const vp = chart.getViewport();
+// Read the current window (null when not zoomed)
+const view = chart.view;
 
 // Clear and return to the auto/streaming domain
-chart.resetViewport();
+chart.reset();
 
-// React to any viewport change (gesture-driven or programmatic)
-chart.on('viewportchange', ({ xMin, xMax }) => {
-  console.log(`viewport = [${xMin}, ${xMax}]`);
+// React to any zoom change (gesture-driven or programmatic)
+chart.on('zoom', ({ from, to }) => {
+  console.log(`view = [${from}, ${to}]`);
 });
 ```
 
-`Viewport.yAuto` (default `true`) rescales Y to the samples inside the visible X
+`View.fit` (default `true`) rescales Y to the samples inside the visible X
 window — zooming into a small feature makes it fill the plot vertically instead
-of staying flat against the global peak. `ChartOpts.yMin`/`yMax` still win over
-auto-Y. Under streaming mode, `append` / `appendFrame` / `setMaxPoints` /
-`clear` automatically shift-clamp the viewport when the ring slides so the
-window never strays outside the data.
+of staying flat against the global peak. `y.min` / `y.max` still win over
+fit. Under streaming mode, `push` / `frame` / `update({ window })` / `clear`
+automatically shift-clamp the view when the ring slides so the window never
+strays outside the data.
 
 ---
 
@@ -673,7 +721,7 @@ chart1.sync(chart3);
 Calling `sync()` pairs charts in both directions — there is no master/slave
 relationship. The crosshair position on one chart is mirrored on every synced
 target. Only the crosshair is shared; each chart keeps its own domain and
-viewport. `chart1.unsync(chart2)` removes the pairing in both directions.
+zoom. `chart1.unsync(chart2)` removes the pairing in both directions.
 
 ---
 
@@ -690,7 +738,7 @@ chart.onHover = (hits) => {
 ```
 
 Each hit contains the series name, colour, interpolated (x, y) value, and the
-pixel position. See the `SeriesHit` type for the full shape.
+pixel position. See the `Hit` type for the full shape.
 
 ---
 
@@ -737,8 +785,8 @@ outside the canvas.
 ### Canvas is blank / black
 
 - Ensure the canvas element has non-zero CSS width and height.
-- Check that `chart.draw()` is being called after `setData()` (or enable
-  `autoDraw` for streaming mode).
+- Check that `chart.draw()` is being called after `set()` (or enable
+  `auto` for streaming mode).
 - If using `ResizeObserver` in a container with `display: none`, the canvas
   may have zero dimensions. Call `chart.draw()` after the container becomes
   visible.
@@ -750,11 +798,11 @@ outside the canvas.
   - The canvas was already claimed by a WebGL context.
   - You are running in a server-side environment (Node.js without `node-canvas`).
 
-### "append() requires the chart to be created with { maxPoints }"
+### "push() requires the chart to be created with { window }"
 
-- Streaming methods (`append`, `appendBatch`, `appendFrame`) require ring mode, which is
-  activated by passing `maxPoints` (a positive number) to the constructor.
-- Use `setData()` for snapshot mode (full replacement).
+- Streaming methods (`push`, `frame`) require ring mode, which is activated by
+  passing `window` (a positive number) to the constructor or via `update({ window })`.
+- Use `set()` for snapshot mode (full replacement).
 
 ### Crosshair does not appear
 
@@ -767,8 +815,7 @@ outside the canvas.
 
 - Verify that decimation is working: the line/area renderers auto-switch to
   per-pixel-column decimation when `count > 2 × plotWidth`.
-- For scatter charts, reduce `maxDots` (default 2000) or set it to a lower
-  value to increase stride thinning.
+- For scatter charts, lower `limit` (default 2000) to increase stride thinning.
 - Use `suspendDraw()` / `resumeDraw()` when batch-loading large datasets.
 
 ---
@@ -778,31 +825,51 @@ outside the canvas.
 ```
 src/
   index.ts               Public barrel
-  types.ts               Public types (ChartOpts, SeriesConfig, Viewport, events) + internal views
-  defaults.ts            Baseline options
-  presets.ts             DARK / LIGHT colour presets
+  types.ts               Public types (Options, Series, Style, Theme, View, events) + render contract
 
-  charts/
-    chart-base.ts        Abstract orchestrator (stores, locked grid, viewport, dirty flags/rAF, interaction, events)
-    line-chart.ts        LineChart — delegates to renderLine
-    area-chart.ts        AreaChart — delegates to renderArea
-    scatter-chart.ts     ScatterChart — delegates to renderScatter
+  charts/                Public chart classes, one renderer each
+    line.ts              LineChart
+    area.ts              AreaChart
+    scatter.ts           ScatterChart
 
-  data/
-    monotonic-extent.ts  O(1) sliding min/max via dual monotonic deques
-    ring-buffer.ts       O(1) append ring, no memmove
+  core/                  The chart engine behind every chart class
+    chart.ts             ChartBase: data API, update effects, dirty flags/rAF, painting
+    input.ts             Pointer, pinch and wheel handling
+    emitter.ts           Typed event registry
+    a11y.ts              Live region, aria label, reduced motion
+
+  config/                Options → Config / Trace
+    defaults.ts          Built-in defaults
+    presets.ts           DARK / LIGHT themes
+    merge.ts             Per-group merge for update()
+    validate.ts          Normalise + warn, never mutates the caller's object
+    resolve.ts           Options → Config, Series → Trace (style precedence)
+    system.ts            prefers-contrast / forced-colors theme adjustments
+
+  domain/                What range is on screen
+    grid.ts              Locked grid domain, dual-Y, zoom priority
+    stack.ts             Stack groups and cumulative sums
+    viewport.ts          Zoom / pan / streaming-follow window math
+
+  data/                  Where points live
     series-store.ts      Unified snapshot + ring data store
+    ring-buffer.ts       O(1) append ring, no memmove
+    monotonic-extent.ts  O(1) sliding min/max via dual monotonic deques
+    slot.ts              Reusable series view for render and crosshair
 
-  render/
-    axes.ts              Dashed grid + tick labels, dual-Y support
-    line.ts              Batched line with per-pixel decimation
-    area.ts              Batched area fill + stroke (same decimation, separate paths)
-    stacked-band.ts      Cumulative stacked-area bands
-    scatter.ts           Stride-thinned scatter plot
-    crosshair.ts         Multi-series interpolated crosshair + tooltip card
-    legend.ts            Horizontal compact legend pill
-    shape.ts             Canvas path helper (roundedRect)
+  render/                Pure Canvas 2D drawing
     surface.ts           DPR, offscreen frame + series layers, composition
+    shape.ts             Canvas path helper (roundedRect)
+    frame/
+      axes.ts            Dashed grid + tick labels, dual-Y support
+      legend.ts          Horizontal compact legend pill
+    series/
+      line.ts            Batched line with per-pixel decimation
+      area.ts            Batched area fill + stroke (same decimation, separate paths)
+      stacked.ts         Cumulative stacked-area bands
+      scatter.ts         Stride-thinned scatter plot
+    overlay/
+      crosshair.ts       Multi-series interpolated crosshair + tooltip card
 
   math/
     scale.ts             Data ↔ pixel transforms

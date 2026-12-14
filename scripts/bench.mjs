@@ -34,14 +34,14 @@ async function main() {
         name: `S${i}`,
         color: `hsl(${i * 60}, 80%, 60%)`,
       })),
-      maxPoints: POINTS,
-      autoDraw: false,
+      window: POINTS,
+      auto: false,
     });
 
     const t0 = performance.now();
     for (let i = 0; i < POINTS; i++) {
       for (let s = 0; s < SERIES; s++) {
-        chart.append(s, i, Math.sin(i * 0.01 + s) * 50 + 50);
+        chart.push(s, i, Math.sin(i * 0.01 + s) * 50 + 50);
       }
     }
     chart.draw();
@@ -53,9 +53,9 @@ async function main() {
     chart.destroy();
   }
 
-  // --- LineChart snapshot (setData) ---
+  // --- LineChart snapshot (set) ---
   {
-    const chart = new LineChart(canvas, { autoDraw: false });
+    const chart = new LineChart(canvas, { auto: false });
     const xs = new Float64Array(POINTS);
     const ys = new Float64Array(POINTS);
     for (let i = 0; i < POINTS; i++) {
@@ -64,7 +64,7 @@ async function main() {
     }
 
     const t0 = performance.now();
-    chart.setData(0, xs, ys);
+    chart.set(0, xs, ys);
     chart.draw();
     const dt = performance.now() - t0;
     console.log(`LineChart snapshot   | ${POINTS.toLocaleString()} pts`);
@@ -76,14 +76,14 @@ async function main() {
   // --- AreaChart ---
   {
     const chart = new AreaChart(canvas, {
-      series: [{ name: 'Area', color: '#4ea8ff', fillColor: '#4ea8ff', fillOpacity: 0.12 }],
-      maxPoints: POINTS,
-      autoDraw: false,
+      series: [{ name: 'Area', color: '#4ea8ff', fill: '#4ea8ff', opacity: 0.12 }],
+      window: POINTS,
+      auto: false,
     });
 
     const t0 = performance.now();
     for (let i = 0; i < POINTS; i++) {
-      chart.append(0, i, Math.sin(i * 0.01) * 50 + 50);
+      chart.push(0, i, Math.sin(i * 0.01) * 50 + 50);
     }
     chart.draw();
     const dt = performance.now() - t0;
@@ -96,13 +96,13 @@ async function main() {
   // --- ScatterChart ---
   {
     const chart = new ScatterChart(canvas, {
-      maxPoints: POINTS,
-      autoDraw: false,
+      window: POINTS,
+      auto: false,
     });
 
     const t0 = performance.now();
     for (let i = 0; i < Math.min(POINTS, 5000); i++) {
-      chart.append(0, i, Math.random() * 100);
+      chart.push(0, i, Math.random() * 100);
     }
     chart.draw();
     const dt = performance.now() - t0;

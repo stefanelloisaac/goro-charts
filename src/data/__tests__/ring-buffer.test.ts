@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RingBuffer } from '../ring-buffer';
+import { RingBuffer } from '../ring-buffer.ts';
 
 describe('RingBuffer', () => {
   it('append até encher', () => {
@@ -106,7 +106,7 @@ describe('RingBuffer', () => {
     expect(r.physOf(3)).toBe(0);
   });
 
-  describe('NaN Y (reservado para gaps v1.6.0)', () => {
+  describe('NaN Y (gap)', () => {
     it('NaN em Y é excluído do extent', () => {
       const r = new RingBuffer(10);
       r.push(0, 50);
