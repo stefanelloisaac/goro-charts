@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json.schemastore.org/prettierrc",
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "semi": true,
   "singleQuote": true,
   "tabWidth": 2,
@@ -10,12 +10,20 @@
   "arrowParens": "always",
   "printWidth": 120,
   "endOfLine": "crlf",
+  "sortPackageJson": false,
   "overrides": [
     {
-      "files": "*.json",
+      "files": ["*.json"],
       "options": {
         "printWidth": 80
       }
     }
+  ],
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    "dist-demo",
+    "coverage",
+    "package-lock.json"
   ]
 }

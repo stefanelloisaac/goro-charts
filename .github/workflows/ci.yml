@@ -15,8 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Node 24+ (see package.json engines).
-        node-version: [24]
+        # Node 26 (see package.json engines).
+        node-version: [26]
 
     steps:
       - name: Checkout
@@ -31,11 +31,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Lint
+      - name: Lint + format check
         run: npm run lint
-      - name: Check README examples
-        run: npm run check:readme
-      - name: Typecheck
+      - name: Typecheck (src + README examples)
         run: npm run typecheck
 
       - name: Test

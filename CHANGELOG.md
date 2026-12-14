@@ -394,7 +394,7 @@ optimizations are tracked in `docs/phases/v1.9.0-performance-pendencias.md`.
 - `setData(index, x, y)` now takes an optional fourth argument `ownership`
   (default `'copy'`).
 - README signature-reference blocks (e.g. `new LineChart(canvas, opts?:
-ChartOpts)`) are marked with `// signature` and skipped by `check:readme`,
+  ChartOpts)`) are marked with `// signature` and skipped by `check:readme`,
   keeping the readable form without breaking the semantic checking of the
   runnable examples.
 

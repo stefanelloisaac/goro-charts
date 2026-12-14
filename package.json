@@ -1,7 +1,7 @@
 {
   "name": "goro-charts",
   "version": "1.9.0",
-  "description": "Minimal high-performance line and area chart engine. Canvas 2D, zero dependencies, framework-agnostic.",
+  "description": "Minimal high-performance line, area, and scatter chart engine. Canvas 2D, zero dependencies, framework-agnostic.",
   "type": "module",
   "license": "MIT",
   "author": "Isaac Stefanello",
@@ -14,7 +14,8 @@
     "url": "https://github.com/stefanelloisaac/goro-charts/issues"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=26.13.0 <27",
+    "npm": ">=11.20.0 <12"
   },
   "keywords": [
     "chart",
@@ -22,6 +23,7 @@
     "timeseries",
     "line-chart",
     "area-chart",
+    "scatter-chart",
     "performance",
     "multi-series",
     "streaming",
@@ -49,20 +51,17 @@
     "dev": "vite",
     "build": "vite build && tsc -p tsconfig.build.json && node scripts/fix-dts-imports.mjs",
     "build:demo": "vite build --config vite.demo.config.ts",
-    "typecheck": "tsc -b",
-    "lint": "eslint .",
-    "preview": "vite preview",
-    "preview:demo": "vite preview --config vite.demo.config.ts",
-    "prepublishOnly": "npm run build",
-    "fix:all": "eslint --fix . && prettier --write .",
-    "check:readme": "node scripts/check-readme.mjs",
+    "preview": "vite preview --config vite.demo.config.ts",
+    "lint": "oxlint && oxfmt --check",
+    "fix": "oxlint --fix --quiet && oxfmt",
+    "typecheck": "tsc -b && node scripts/check-readme.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
     "size": "size-limit",
-    "size:why": "size-limit --why",
-    "bench": "node scripts/bench.mjs"
+    "bench": "node scripts/bench.mjs",
+    "ci": "npm run lint && npm run typecheck && npm test && npm run build && npm run size",
+    "prepublishOnly": "npm run build"
   },
   "size-limit": [
     {
@@ -94,23 +93,17 @@
     }
   ],
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@size-limit/preset-small-lib": "^11.2.0",
-    "@types/node": "^26.1.0",
-    "@vitest/coverage-v8": "^4.1.9",
-    "@vitest/ui": "^4.1.9",
-    "canvas": "^3.2.3",
-    "eslint": "^10.6.0",
-    "globals": "^17.7.0",
-    "happy-dom": "^20.10.6",
-    "prettier": "^3.9.4",
-    "size-limit": "^11.2.0",
-    "typescript": "~6.0.2",
-    "typescript-eslint": "^8.62.1",
-    "vite": "^8.1.3",
-    "vitest": "^4.1.9"
-  },
-  "allowScripts": {
-    "canvas@3.2.3": true
+    "@size-limit/preset-small-lib": "14.3.0",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "@vitest/ui": "5.1.2",
+    "canvas": "3.2.5",
+    "happy-dom": "21.0.4",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "size-limit": "14.3.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.3",
+    "vitest": "5.1.2"
   }
 }

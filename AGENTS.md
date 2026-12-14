@@ -7,32 +7,31 @@ runtime, para gráficos XY em Canvas 2D. O pacote público sai de `src/index.ts`
 
 ## Comandos
 
-Requer **Node >= 24**.
+Requer **Node 26** (`>=26.13.0 <27`) e **npm 11** (`>=11.20.0 <12`).
 
 Scripts principais:
 
-| Script                  | Uso                                                     |
-| ----------------------- | ------------------------------------------------------- |
-| `npm run dev`           | Vite dev server para `index.html` + `demo/`.            |
-| `npm run build`         | Build da lib (`vite build` + `.d.ts` + fix de imports). |
-| `npm run build:demo`    | Build do demo estático em `dist-demo/`.                 |
-| `npm run lint`          | ESLint do repo.                                         |
-| `npm run check:readme`  | Typecheck dos blocos TypeScript do README.              |
-| `npm run typecheck`     | `tsc -b`.                                               |
-| `npm run test`          | Vitest single run.                                      |
-| `npm run test:coverage` | Vitest com coverage.                                    |
-| `npm run size`          | Size-limit, bloqueante na CI.                           |
-| `npm run bench`         | Benchmark local; espera `dist/` pronto.                 |
-| `npm run fix:all`       | ESLint fix + Prettier.                                  |
+| Script               | Uso                                                     |
+| -------------------- | ------------------------------------------------------- |
+| `npm run dev`        | Vite dev server para `index.html` + `demo/`.            |
+| `npm run build`      | Build da lib (`vite build` + `.d.ts` + fix de imports). |
+| `npm run build:demo` | Build do demo estático em `dist-demo/`.                 |
+| `npm run preview`    | Serve o demo buildado (`dist-demo/`).                   |
+| `npm run lint`       | Oxlint + checagem de formatação (Oxfmt).                |
+| `npm run fix`        | Oxlint fix + Oxfmt.                                     |
+| `npm run typecheck`  | `tsc -b` + typecheck dos blocos TS do README.           |
+| `npm test`           | Vitest single run (`test:watch`, `test:coverage`).      |
+| `npm run size`       | Size-limit, bloqueante na CI.                           |
+| `npm run bench`      | Benchmark local; espera `dist/` pronto.                 |
+| `npm run ci`         | Roda localmente a mesma sequência da CI.                |
 
 CI roda, nesta ordem:
 
 ```txt
-lint -> check:readme -> typecheck -> test -> build -> size
+lint -> typecheck -> test -> build -> size
 ```
 
-Antes de finalizar mudança de código, prefira verificar nessa ordem. Para docs
-puros, `check:readme` só é necessário se o README mudar.
+Antes de finalizar mudança de código, prefira `npm run ci`.
 
 ## Layout
 
@@ -158,7 +157,7 @@ docs/phases/v2.1.0-expansao.md
 - Vitest usa `happy-dom` e setup em `src/__setup.ts`.
 - Para renderers, prefira `src/render/__tests__/ctx-mock.ts` e assert de
   comandos Canvas, não pixel output.
-- README examples são validados por `npm run check:readme`.
+- README examples são validados por `npm run typecheck`.
 - Ao alterar render/interação, cubra estados de viewport, dual-Y, stacked,
   gaps, clip, DPR e crosshair quando relevante.
 

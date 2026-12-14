@@ -2559,8 +2559,7 @@ export abstract class ChartBase {
     // factor exponentially so 100 px of scroll ≈ a 22 % step (comfortable
     // for both a coarse click and a smooth swipe).
     let delta = e.deltaY;
-    if (e.deltaMode === 1)
-      delta *= 16; // WheelEvent.DOM_DELTA_LINE
+    if (e.deltaMode === 1) delta *= 16; // WheelEvent.DOM_DELTA_LINE
     else if (e.deltaMode === 2) delta *= 400; // WheelEvent.DOM_DELTA_PAGE
 
     // Clamp so a single wild event (some drivers emit deltaY = 1000+) can't
